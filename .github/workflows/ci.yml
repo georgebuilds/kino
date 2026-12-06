@@ -50,7 +50,15 @@ jobs:
         run: go build -tags webkit2_41 ./...
 
       - name: Test
-        run: go test -race -count=1 -tags webkit2_41 ./...
+        run: go test -race -count=1 -coverprofile=coverage.txt -covermode=atomic -tags webkit2_41 ./...
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v6
+        with:
+          files: coverage.txt
+          flags: backend
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   frontend:
     runs-on: ubuntu-latest

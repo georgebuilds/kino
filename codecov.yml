@@ -1,0 +1,12 @@
+coverage:
+  status:
+    project:
+      default: off
+    patch:
+      default: off
+
+comment: false
+
+ignore:
+  - "main.go"
+  - "frontend/wailsjs/**"

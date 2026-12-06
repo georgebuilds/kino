@@ -1,5 +1,7 @@
 # Kino
 
+[![codecov](https://codecov.io/gh/georgebuilds/kino/graph/badge.svg?branch=main)](https://codecov.io/gh/georgebuilds/kino)
+
 A local-first personal finance desktop app built with Go, Vue 3, and Wails.
 
 ## Features

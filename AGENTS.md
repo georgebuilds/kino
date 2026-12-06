@@ -32,6 +32,8 @@ Tech stack: **Go + Wails v2** (desktop shell) + **Vue 3 + TypeScript + Vite + Ta
 │   │   ├── views/           # Page-level Vue views
 │   │   └── wailsjs/         # Auto-generated Wails RPC bindings (do not edit)
 │   └── package.json
+├── scripts/                 # Git worktree bootstrap/teardown scripts
+├── Makefile                 # Worktree lifecycle & frontend convenience targets
 ├── wails.json               # Wails project config (app name, author, build cmds)
 └── go.mod
 ```
@@ -65,6 +67,17 @@ npm install
 npm run dev
 npm run build
 ```
+
+## Worktree Lifecycle
+
+For git worktrees, use the idempotent `Makefile` targets backed by `scripts/tree-bootstrap.sh` and `scripts/tree-teardown.sh`:
+
+```bash
+make tree-bootstrap   # prepare shared Go caches, hydrate frontend/node_modules, ensure frontend/dist placeholder
+make tree-teardown    # remove worktree-local build/test artifacts while preserving shared Go & npm caches
+```
+
+`tree-bootstrap` ensures shared `GOMODCACHE`/`GOCACHE` directories exist, runs `go mod download` when `go` is installed (exiting cleanly with a warning if absent), hydrates `frontend/node_modules` via lockfile-verified hardlink/clone from the primary checkout or a shared npm cache, and creates a minimal `frontend/dist/index.html` placeholder if `frontend/dist` is empty so `//go:embed` compiles before a full frontend build. `tree-teardown` removes `frontend/node_modules`, `frontend/dist`, `build/bin`, `coverage.txt`, and `/kino` without touching shared caches.
 
 ## Key Data Types (internal/models/)
 

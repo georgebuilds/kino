@@ -50,7 +50,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await fetch()
   }
 
-  async function create(b: Omit<Budget, 'id'>) {
+  async function create(b: Omit<Budget, 'id' | 'convertValues'>) {
     const created = await CreateBudget(b as Budget)
     await fetch() // refetch so progress is correct
     return created

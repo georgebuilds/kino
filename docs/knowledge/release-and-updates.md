@@ -10,16 +10,17 @@ generated:
 
 # Releases and Auto-Updates
 
-`kino` ships signed desktop binaries through GitHub Actions (`.github/workflows/release.yml`), verifies downloads inside the in-app updater (`app_update.go`), and publishes its static landing site from `landing/` via `.github/workflows/pages.yml`.
+`kino` ships desktop binaries through GitHub Actions (`.github/workflows/release.yml`), verifies downloads inside the in-app updater (`app_update.go`), and publishes its static landing site from `landing/` via `.github/workflows/pages.yml`.
 
 ## Release Pipeline (`.github/workflows/release.yml`)
 
 - **Least-privilege permissions:** Workflow top-level permissions are `contents: read`; only the final `release` job requests `contents: write` to create the GitHub Release and upload artifacts.
 - **Aligned toolchains:** All platform build jobs pin Go via `go.mod` (`1.26.0`), Node `22`, and Wails CLI `v2.17.1` (matching `github.com/wailsapp/wails/v2` in `go.mod`).
 - **Platform builds:**
-  - **macOS (`macos-14`, `darwin/arm64`):** Built with `wails build`, signed with Developer ID (`--options runtime --timestamp`), notarized and stapled via `notarytool`/`stapler`, archived via `ditto`, and paired with a `.sha256` file.
+  - **macOS (`macos-15`, `darwin/arm64`):** Built with `wails build`, archived via `ditto`, and paired with a `.sha256` file. When `sign_mac` is enabled (the default), the workflow attempts Developer ID signing (`--options runtime --timestamp`), notarization via `notarytool`, and stapling via `stapler`; if `sign_mac` is `false` or any signing or notarization step fails (for example, missing secrets, an expired certificate, or an inactive Apple Developer membership), it falls back to ad-hoc signing (`codesign --force --deep --sign -`), outputs `mac_signed=false`, and includes `xattr -cr /Applications/kino.app` instructions in the release notes.
   - **Linux (`ubuntu-24.04`, `linux/amd64`):** Built against `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` with `-tags webkit2_41`, archived as `.tar.gz`, and paired with a `.sha256` file.
   - **Windows (`windows-2022`, `windows/amd64`):** Built with `wails build`, zipped with `7z`, and paired with a `.sha256` file.
+- **Empty-release guard:** Before creating a GitHub Release, the `release` job checks that every succeeded platform job produced files under `artifacts/<platform>/` and aborts instead of publishing a release with zero assets.
 
 ## In-App Auto-Updater (`app_update.go`)
 
@@ -28,7 +29,7 @@ generated:
   1. Downloads the release `.zip` archive to a temporary directory.
   2. Fetches the matching `.sha256` checksum asset (`fetchAndVerifySHA256`), validates filename agreement and 32-byte digest with constant-time comparison, and aborts before extraction on any mismatch.
   3. Extracts the archive with `extractZip`, rejecting path traversal, files over 200 MB, and any symlink entry (`f.Mode()&os.ModeSymlink != 0`).
-  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle before staging with `ditto` and atomically swapping the installed `.app`.
+  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle (satisfied by both Developer ID and ad-hoc signatures) before staging with `ditto` and atomically swapping the installed `.app`.
 
 ## Static Landing Site and CI Hygiene
 

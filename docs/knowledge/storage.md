@@ -1,0 +1,46 @@
+---
+type: "storage"
+title: "Storage and Budget Math"
+tags: ["sqlite", "wal", "migrations", "budgets", "cents"]
+status: "stable"
+generated:
+  by: "human:george"
+  at: "2026-12-07T00:00:00Z"
+---
+
+# Storage and Budget Math
+
+All user financial records live in a single `.kino` SQLite file managed by `internal/db/` via pure-Go `modernc.org/sqlite`.
+
+## SQLite Connection and File Safety
+
+- **URI DSN and PRAGMAs (`internal/db/db.go`):** `db.Open` constructs a properly URI-escaped `file:` DSN via `net/url` so file paths containing `#`, `?`, or `%` open safely, and applies `modernc.org/sqlite` `_pragma` query parameters:
+  - `_pragma=journal_mode(WAL)`
+  - `_pragma=foreign_keys(1)`
+  - `_pragma=busy_timeout(5000)`
+- **Single writer:** The pool is constrained to `SetMaxOpenConns(1)` and `SetMaxIdleConns(1)`. Follow-up queries within a function (such as rollover lookbacks in `GetBudgetProgress`) close active `*sql.Rows` cursors before issuing additional queries on the same connection.
+- **File permissions:** Newly created `.kino` files are pre-created exclusively with `O_CREATE|O_EXCL` and mode `0600` before `sql.Open` runs, matching `copyFileContents` and `saveLastFilePath`.
+- **Safe relocation (`App.MoveFile` / `App.moveFileTo`):** Moving an open `.kino` file acquires `App.mu.Lock()`, runs `DB.Checkpoint()` (`PRAGMA wal_checkpoint(TRUNCATE)`), closes the database handle, renames (or copies with `0600` across devices), and reopens at the destination path so committed WAL writes are never stranded in an orphaned `-wal` file.
+
+## Schema and Monetary Invariants
+
+- **Integer cents everywhere:** Every monetary column (`balance_cents`, `amount_cents`, `target_cents`, `current_cents`) is stored and calculated in `int64` cents. Floating-point money math is prohibited.
+- **Versioned migrations:** `kino_meta` tracks `schema_version`. Migrations run inside transactions and are idempotent (`CREATE TABLE IF NOT EXISTS` plus `INSERT OR IGNORE` for the 12 seeded system categories).
+- **Referential integrity:** `transactions.account_id` cascades on account deletion (`ON DELETE CASCADE`); `budgets.category_id` cascades on category deletion; `transactions.category_id` and `transactions.transfer_pair_id` use `ON DELETE SET NULL`. `DeleteCategory` explicitly reassigns transactions to system category `12` (`Uncategorized`) atomically before deleting non-system categories.
+- **Import deduplication:** Partial unique index `idx_transactions_import_hash` (`WHERE import_hash != ''`) makes bulk imports idempotent, complemented by `FindFuzzyDuplicates` and `MergeTransaction` (preferring OFX hashes over CSV hashes).
+
+## Calendar-Period and Rollover Budget Math
+
+`internal/db/budgets.go` computes `BudgetWithSpend` for a half-open calendar window `[dateFrom, dateTo)`:
+
+- **Period normalization (`PeriodTargetCents`):**
+  - `monthly`: exact `amount_cents * months` for full calendar months (pro-rata by day otherwise).
+  - `weekly`: integer half-up pro-rata by window days (`round(amount_cents * days / 7)`), yielding exact `4x` for a 28-day February and exact `1x` for a 7-day window.
+  - `annual`: exact integer half-up monthly slice (`round(amount_cents * months / 12)`) for whole-month windows (pro-rata by 365/366 days otherwise).
+- **Unspent rollover (`computeRolloverCents`):** When `rolls_over` is enabled, `GetBudgetProgress` sums non-transfer prior expenses by month from the budget's start month up to the requested window and carries forward positive unspent balances (`carry = max(0, target + carry - spent)`). Overspending resets carry-over to `0` rather than accumulating negative debt.
+- **Effective vs. base target:** `BudgetLine.BudgetCents` reports `EffectiveBudgetCents = PeriodBudgetCents + RolloverCents` for progress display, while the frontend edit modal loads the raw `Budget` row from `ListBudgets` so editing preserves the base target, period, and start date.
+
+## Related
+
+- [Architecture](architecture.md)
+- [Releases and Auto-Updates](release-and-updates.md)

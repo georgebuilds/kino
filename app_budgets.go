@@ -72,12 +72,12 @@ func (a *App) GetBudgetPage(year, month int) (BudgetPage, error) {
 			CategoryName:  b.CategoryName,
 			CategoryColor: b.CategoryColor,
 			CategoryIcon:  b.CategoryIcon,
-			BudgetCents:   b.Budget.AmountCents,
+			BudgetCents:   b.EffectiveBudgetCents,
 			SpentCents:    b.SpentCents,
 			Period:        string(b.Budget.Period),
 			RollsOver:     b.Budget.RollsOver,
 		})
-		totalBudget += b.Budget.AmountCents
+		totalBudget += b.EffectiveBudgetCents
 		totalSpent += b.SpentCents
 	}
 

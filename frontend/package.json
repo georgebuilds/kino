@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@vueuse/core": "^14.3.0",
-    "d3": "^7.9.0",
     "lucide-vue-next": "^1.0.0",
     "pinia": "^3.0.4",
     "vue": "^3.2.37",
@@ -18,10 +19,11 @@
   },
   "devDependencies": {
     "@babel/types": "^7.18.10",
-    "@types/d3": "^7.4.3",
     "@vitejs/plugin-vue": "^6.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^6.0.3",
     "vite": "^8.0.0",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.2.9"
   }
 }

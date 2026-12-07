@@ -2,7 +2,12 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,10 +38,16 @@ type UpdateInfo struct {
 // GetAppVersion returns the version baked in at build time.
 func (a *App) GetAppVersion() string { return version }
 
+func newUpdater() (*selfupdate.Updater, error) {
+	return selfupdate.NewUpdater(selfupdate.Config{
+		Validator: &selfupdate.SHAValidator{},
+	})
+}
+
 // CheckForUpdate queries GitHub Releases and reports any newer version.
 // The release is cached on the App so ApplyUpdate can use it directly.
 func (a *App) CheckForUpdate() (UpdateInfo, error) {
-	updater, err := selfupdate.NewUpdater(selfupdate.Config{})
+	updater, err := newUpdater()
 	if err != nil {
 		return UpdateInfo{}, err
 	}
@@ -70,7 +81,7 @@ func (a *App) CheckForUpdate() (UpdateInfo, error) {
 // user saw in the UI is exactly the one installed (no second DetectLatest call
 // and no race with a release shipping between check and apply).
 func (a *App) ApplyUpdate() error {
-	updater, err := selfupdate.NewUpdater(selfupdate.Config{})
+	updater, err := newUpdater()
 	if err != nil {
 		return err
 	}
@@ -107,8 +118,9 @@ func (a *App) ApplyUpdate() error {
 	return nil
 }
 
-// applyMacOSUpdate downloads the release zip, extracts the full app bundle,
-// replaces the installed bundle atomically, and relaunches.
+// applyMacOSUpdate downloads the release zip, verifies its SHA-256 checksum,
+// extracts the full app bundle, verifies its macOS code signature, replaces
+// the installed bundle atomically, and relaunches.
 func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -146,6 +158,17 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 		return fmt.Errorf("downloading update: %w", err)
 	}
 
+	checksumURL := release.ValidationAssetURL
+	if checksumURL == "" && release.AssetURL != "" {
+		checksumURL = release.AssetURL + ".sha256"
+	}
+	if checksumURL == "" {
+		return fmt.Errorf("verifying update: missing checksum URL")
+	}
+	if err := fetchAndVerifySHA256(a.ctx, checksumURL, zipPath, release.AssetName); err != nil {
+		return fmt.Errorf("verifying update checksum: %w", err)
+	}
+
 	extractDir := filepath.Join(tmpDir, "extracted")
 	if err := extractZip(zipPath, extractDir); err != nil {
 		return fmt.Errorf("extracting update: %w", err)
@@ -154,6 +177,10 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	newApp := filepath.Join(extractDir, "kino.app")
 	if _, err := os.Stat(newApp); err != nil {
 		return fmt.Errorf("kino.app not found in update archive")
+	}
+
+	if err := verifyMacOSCodeSignature(newApp); err != nil {
+		return fmt.Errorf("verifying update signature: %w", err)
 	}
 
 	// Stage the new bundle next to the installed one so the final rename is
@@ -183,6 +210,125 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	_ = exec.Command("open", "-a", appBundle).Start()
 	wailsruntime.Quit(a.ctx)
 	return nil
+}
+
+func verifyMacOSCodeSignature(appPath string) error {
+	cmd := exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", appPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("codesign failed: %s: %w", msg, err)
+		}
+		return fmt.Errorf("codesign failed: %w", err)
+	}
+	return nil
+}
+
+// parseSHA256Checksum parses a standard sha256sum / shasum -a 256 file (or bare
+// 64-character hex digest) and returns the expected 32-byte digest. If assetName
+// is non-empty and the checksum file includes filenames, the filename must match.
+func parseSHA256Checksum(data []byte, assetName string) ([]byte, error) {
+	type entry struct {
+		digest   []byte
+		filename string
+	}
+	var entries []entry
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		hexPart := fields[0]
+		if len(hexPart) != sha256.Size*2 {
+			return nil, fmt.Errorf("invalid sha256 digest length %d", len(hexPart))
+		}
+		digest, err := hex.DecodeString(hexPart)
+		if err != nil {
+			return nil, fmt.Errorf("invalid sha256 hex: %w", err)
+		}
+		var name string
+		if len(fields) >= 2 {
+			name = strings.TrimPrefix(fields[1], "*")
+		}
+		entries = append(entries, entry{digest: digest, filename: name})
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("empty checksum file")
+	}
+
+	if assetName != "" {
+		wantBase := filepath.Base(assetName)
+		for _, e := range entries {
+			if e.filename != "" && (e.filename == assetName || filepath.Base(e.filename) == wantBase) {
+				return e.digest, nil
+			}
+		}
+		// Allow a single bare-hash line without filename.
+		if len(entries) == 1 && entries[0].filename == "" {
+			return entries[0].digest, nil
+		}
+		return nil, fmt.Errorf("no matching sha256 entry for %q", assetName)
+	}
+
+	return entries[0].digest, nil
+}
+
+func verifyFileSHA256(path string, expected []byte) error {
+	if len(expected) != sha256.Size {
+		return fmt.Errorf("expected digest must be %d bytes, got %d", sha256.Size, len(expected))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	actual := h.Sum(nil)
+	if subtle.ConstantTimeCompare(actual, expected) != 1 {
+		return fmt.Errorf("sha256 mismatch: expected %x, got %x", expected, actual)
+	}
+	return nil
+}
+
+func fetchAndVerifySHA256(ctx context.Context, checksumURL, filePath, assetName string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checksumURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d downloading checksum", resp.StatusCode)
+	}
+
+	const maxChecksumSize = 64 << 10 // 64 KB
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxChecksumSize))
+	if err != nil {
+		return err
+	}
+	expected, err := parseSHA256Checksum(data, assetName)
+	if err != nil {
+		return err
+	}
+	return verifyFileSHA256(filePath, expected)
 }
 
 // progressReader wraps an io.Reader and calls onProgress after each read,
@@ -255,6 +401,10 @@ func extractZip(src, dst string) error {
 		// Reject path traversal.
 		if !strings.HasPrefix(filepath.Clean(target)+string(os.PathSeparator), dstClean) {
 			return fmt.Errorf("unsafe path in archive: %s", f.Name)
+		}
+		// Reject symlinks so archives cannot redirect writes outside dst.
+		if f.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink not allowed in archive: %s", f.Name)
 		}
 
 		if f.FileInfo().IsDir() {

@@ -4,8 +4,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+
+	"kino/internal/db"
+	"kino/internal/models"
 )
 
 func TestCopyFileContents_HappyPath(t *testing.T) {
@@ -126,4 +130,88 @@ func TestOpenPath_NewFile_ReturnsOpenState(t *testing.T) {
 		t.Error("App.db should be set after openPath")
 	}
 	_ = a.db.Close()
+}
+
+func TestMoveFileTo_PreservesRecentWALWrites(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // isolate saveLastFilePath
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+
+	oldPath := filepath.Join(srcDir, "original.kino")
+	newPath := filepath.Join(dstDir, "moved.kino")
+
+	a := &App{}
+	if _, err := a.openPath(oldPath, true); err != nil {
+		t.Fatalf("openPath: %v", err)
+	}
+	defer func() {
+		if a.db != nil {
+			_ = a.db.Close()
+		}
+	}()
+
+	// Confirm WAL mode is active before writing.
+	var mode string
+	if err := a.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatalf("PRAGMA journal_mode: %v", err)
+	}
+	if strings.ToLower(mode) != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+
+	// Write fresh data that lives in the WAL until checkpointed.
+	acc := &models.Account{Name: "WAL Checking", Type: models.AccountChecking, Currency: "USD"}
+	if err := a.db.CreateAccount(acc); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	tx := &models.Transaction{
+		AccountID:   acc.ID,
+		Date:        mustDate(2025, 11, 5),
+		AmountCents: -4250,
+		Payee:       "WAL Coffee",
+	}
+	if err := a.db.CreateTransaction(tx); err != nil {
+		t.Fatalf("CreateTransaction: %v", err)
+	}
+
+	state, err := a.moveFileTo(newPath)
+	if err != nil {
+		t.Fatalf("moveFileTo: %v", err)
+	}
+	if !state.IsOpen || state.Path != newPath {
+		t.Fatalf("FileState = %+v, want IsOpen=true Path=%q", state, newPath)
+	}
+
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Errorf("old file %q should no longer exist (stat err: %v)", oldPath, err)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatalf("moved file %q missing: %v", newPath, err)
+	}
+
+	// Verify the moved DB contains the recent writes both via App.db and a fresh Open.
+	gotTx, err := a.db.GetTransaction(tx.ID)
+	if err != nil {
+		t.Fatalf("GetTransaction on moved App.db: %v", err)
+	}
+	if gotTx == nil || gotTx.Payee != "WAL Coffee" || gotTx.AmountCents != -4250 {
+		t.Fatalf("moved App.db transaction = %+v, want WAL Coffee / -4250", gotTx)
+	}
+
+	_ = a.db.Close()
+	a.db = nil
+
+	reopened, err := db.Open(newPath)
+	if err != nil {
+		t.Fatalf("db.Open(%q): %v", newPath, err)
+	}
+	defer reopened.Close()
+
+	gotReopened, err := reopened.GetTransaction(tx.ID)
+	if err != nil {
+		t.Fatalf("GetTransaction on reopened DB: %v", err)
+	}
+	if gotReopened == nil || gotReopened.Payee != "WAL Coffee" || gotReopened.AmountCents != -4250 {
+		t.Fatalf("reopened transaction = %+v, want WAL Coffee / -4250", gotReopened)
+	}
 }

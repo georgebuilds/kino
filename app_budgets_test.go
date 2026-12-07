@@ -207,3 +207,41 @@ func TestApp_DeleteBudget_RequireDB(t *testing.T) {
 		t.Errorf("error %q should mention 'no file open'", err)
 	}
 }
+
+func TestGetBudgetPage_IncludesRolloverInEffectiveBudget(t *testing.T) {
+	a := newTestApp(t)
+	accID := insertTestAccount(t, a, "Checking")
+
+	cat := models.Category{Name: "Dining", Color: "#aabbcc", Icon: "utensils"}
+	if err := a.db.CreateCategory(&cat); err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	budget := models.Budget{
+		CategoryID:  cat.ID,
+		AmountCents: 30000,
+		Period:      models.BudgetMonthly,
+		RollsOver:   true,
+		StartDate:   mustDate(2025, 1, 1),
+	}
+	if err := a.db.CreateBudget(&budget); err != nil {
+		t.Fatalf("create budget: %v", err)
+	}
+
+	// Spend $125 in Jan -> $175 rolls over into Feb -> Feb effective budget is $475.
+	insertTestTx(t, a, accID, mustDate(2025, 1, 15), -12500, &cat.ID)
+	insertTestTx(t, a, accID, mustDate(2025, 2, 10), -5000, &cat.ID)
+
+	page, err := a.GetBudgetPage(2025, 2)
+	if err != nil {
+		t.Fatalf("GetBudgetPage: %v", err)
+	}
+	if len(page.Lines) != 1 {
+		t.Fatalf("Lines len = %d, want 1", len(page.Lines))
+	}
+	if page.Lines[0].BudgetCents != 47500 {
+		t.Errorf("BudgetCents = %d, want 47500 (30000 base + 17500 rollover)", page.Lines[0].BudgetCents)
+	}
+	if page.TotalBudgetCents != 47500 {
+		t.Errorf("TotalBudgetCents = %d, want 47500", page.TotalBudgetCents)
+	}
+}

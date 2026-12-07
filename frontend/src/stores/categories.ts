@@ -93,14 +93,13 @@ export const useCategoriesStore = defineStore('categories', () => {
     const excluded = new Set<number>()
     if (excludeId != null) {
       // Collect the subtree rooted at excludeId
-      const collect = (nodes: CategoryNode[]) => {
+      const collect = (nodes: CategoryNode[], inSubtree = false) => {
         for (const n of nodes) {
-          if (n.cat.id === excludeId || excluded.has(n.cat.id)) {
+          const hit = inSubtree || n.cat.id === excludeId
+          if (hit) {
             excluded.add(n.cat.id)
-            n.children.forEach(c => collect([c]))
-          } else {
-            collect(n.children)
           }
+          collect(n.children, hit)
         }
       }
       collect(tree.value)

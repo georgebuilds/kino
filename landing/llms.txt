@@ -1,0 +1,43 @@
+# Kino
+
+> Local-first personal finance desktop app built with Go, Wails v2, Vue 3, and SQLite. All user data lives in a single `.kino` SQLite file on disk with no accounts, no cloud sync servers, and no telemetry.
+
+## Overview
+
+Kino lets users track accounts, transactions, hierarchical categories, budgets, cash flow, and net worth entirely offline. Monetary values are represented as `int64` cents throughout the Go backend and SQLite database to avoid floating-point drift.
+
+## Key Features
+
+- Multi-account tracking: checking, savings, credit cards, investments, loans, crypto, cash, and other
+- Transaction management: create, edit, categorize, reconcile, search, filter, and link transfer pairs
+- Statement import: CSV and OFX/QFX parsers with exact import-hash deduplication and fuzzy cross-source duplicate review
+- Budgets: monthly, weekly, and annual calendar-period normalization with optional unspent rollover carry-over
+- Cash flow: interactive SVG Sankey diagram from income sources to expense categories
+- Net worth: 12-month and 24-month historical balance snapshots
+- Verified updates: optional GitHub Releases update checks with SHA-256 checksum verification (all platforms) and `codesign --verify --deep --strict` verification on macOS
+
+## Architecture
+
+- Desktop shell: Wails v2 (`github.com/wailsapp/wails/v2`)
+- Backend: Go 1.26+ with pure-Go SQLite (`modernc.org/sqlite`), single writer connection, WAL journal mode, `foreign_keys = ON`, `busy_timeout = 5000`, and `0600` permissions on newly created `.kino` files
+- Frontend: Vue 3, TypeScript, Vite, Pinia, Vue Router, `lucide-vue-next`, plain CSS design tokens, custom SVG visualizations, and a strict offline Content Security Policy
+
+## Common Commands
+
+- Live dev server: `wails dev`
+- Production build: `wails build` (Linux Ubuntu 24.04+ uses `-tags webkit2_41`)
+- Backend tests: `go test -race -count=1 -tags webkit2_41 ./...`
+- Frontend unit tests: `npm --prefix frontend test`
+- Frontend typecheck and build: `npm --prefix frontend run build`
+- Worktree setup and cleanup: `make tree-bootstrap` and `make tree-teardown`
+- Knowledge bundle validation: `knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`
+
+## Links
+
+- Repository: https://github.com/georgebuilds/kino
+- Latest Releases: https://github.com/georgebuilds/kino/releases/latest
+- README: https://github.com/georgebuilds/kino/blob/main/README.md
+- Knowledge Bundle Index: https://github.com/georgebuilds/kino/blob/main/docs/knowledge/index.md
+- Architecture Notes: https://github.com/georgebuilds/kino/blob/main/docs/knowledge/architecture.md
+- Storage & Schema Notes: https://github.com/georgebuilds/kino/blob/main/docs/knowledge/storage.md
+- Releases & Auto-Updater Notes: https://github.com/georgebuilds/kino/blob/main/docs/knowledge/release-and-updates.md

@@ -829,7 +829,7 @@
           </a>
           <span class="brand-sep" aria-hidden="true">/</span>
           <span>kino<span class="glyph">.</span></span>
-          <span class="brand-tag">v0.1 · local-first</span>
+          <span class="brand-tag" data-brand-tag>local-first</span>
         </h1>
         <nav class="links" aria-label="primary">
           <a class="link" href="https://github.com/georgebuilds/kino" target="_blank" rel="noopener">source</a>
@@ -1079,6 +1079,11 @@
 
         function applyAvailability(avail) {
           if (!avail) return;
+          const brandTag = document.querySelector('[data-brand-tag]');
+          const latestTag = (avail.mac || avail.linux || avail.windows)?.tag;
+          if (brandTag && latestTag) {
+            brandTag.textContent = latestTag + ' · local-first';
+          }
           for (const p of ['mac', 'linux', 'windows']) {
             const card = cards.find((c) => c.dataset.platform === p);
             if (!card) continue;

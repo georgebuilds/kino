@@ -107,6 +107,7 @@
             <div class="bud-row__info">
               <div class="bud-row__name-row">
                 <span class="bud-row__name">{{ line.categoryName }}</span>
+                <span v-if="line.period && line.period !== 'monthly'" class="bud-row__badge">{{ line.period }}</span>
                 <span v-if="line.rollsOver" class="bud-row__badge">Rollover</span>
                 <span
                   class="bud-row__overage"
@@ -205,6 +206,8 @@
     <BudgetModal
       v-if="showModal"
       :line="editTarget ?? undefined"
+      :raw-budget="editRawBudget ?? undefined"
+      :prefill-category-id="prefillCat"
       :categories="categoriesStore.categories"
       :budgeted-ids="budgetedIds"
       @close="closeModal"
@@ -224,6 +227,7 @@ import BudgetModal from '../components/ui/BudgetModal.vue'
 import { useBudgetsStore }     from '../stores/budgets'
 import { useCategoriesStore }  from '../stores/categories'
 import type { Budget, BudgetLine, UnbudgetedLine } from '../stores/budgets'
+import { formatMoney } from '../utils/currency'
 
 const store            = useBudgetsStore()
 const categoriesStore  = useCategoriesStore()
@@ -287,13 +291,6 @@ function barColorFor(ratio: number) {
   return 'var(--color-expense)'
 }
 
-// ── Formatting ────────────────────────────────────────────────────────────────
-function formatMoney(cents: number) {
-  const abs = Math.abs(cents)
-  return (cents < 0 ? '-$' : '$') +
-    (abs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
 // ── Has content guard ─────────────────────────────────────────────────────────
 const hasLines = computed(() =>
   (store.page?.lines?.length ?? 0) > 0 || (store.page?.unbudgeted?.length ?? 0) > 0
@@ -332,26 +329,32 @@ function quickAddBudget(u: UnbudgetedLine) {
   showModal.value  = true
 }
 
-async function onSaved(payload: { categoryId: number; amountCents: number; rollsOver: boolean }) {
+const editRawBudget = computed(() =>
+  editTarget.value ? store.findRawById(editTarget.value.id) : null
+)
+
+async function onSaved(payload: { categoryId: number; amountCents: number; period: string; rollsOver: boolean }) {
   const today = new Date().toISOString().substring(0, 10)
 
   if (editTarget.value) {
+    const existing = editRawBudget.value
     await store.update({
       id:          editTarget.value.id,
       categoryId:  payload.categoryId,
       amountCents: payload.amountCents,
-      period:      'monthly',
+      period:      payload.period,
       rollsOver:   payload.rollsOver,
-      startDate:   today,
-      endDate:     undefined,
+      startDate:   existing?.startDate || today,
+      endDate:     existing?.endDate,
     } as Budget)
   } else {
+    const viewedStart = `${String(store.year).padStart(4, '0')}-${String(store.month).padStart(2, '0')}-01`
     await store.create({
       categoryId:  payload.categoryId,
       amountCents: payload.amountCents,
-      period:      'monthly',
+      period:      payload.period,
       rollsOver:   payload.rollsOver,
-      startDate:   today,
+      startDate:   viewedStart,
       endDate:     undefined,
     })
   }

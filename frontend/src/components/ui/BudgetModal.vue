@@ -32,9 +32,23 @@
             <p v-if="isEdit" class="field__hint">Category cannot be changed — delete and recreate to switch.</p>
           </div>
 
-          <!-- Monthly amount -->
+          <!-- Period -->
           <div class="field">
-            <label class="field__label" for="bud-amount">Monthly budget</label>
+            <label class="field__label" for="bud-period">Period</label>
+            <select
+              id="bud-period"
+              v-model="form.period"
+              class="field__input field__select"
+            >
+              <option value="monthly">Monthly</option>
+              <option value="weekly">Weekly</option>
+              <option value="annual">Annual</option>
+            </select>
+          </div>
+
+          <!-- Budget amount -->
+          <div class="field">
+            <label class="field__label" for="bud-amount">{{ periodAmountLabel }}</label>
             <div class="field__input-wrap">
               <span class="field__prefix">$</span>
               <input
@@ -88,20 +102,22 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { X, Loader2 } from 'lucide-vue-next'
-import type { BudgetLine } from '../../stores/budgets'
+import type { Budget, BudgetLine } from '../../stores/budgets'
 import type { Category }   from '../../stores/categories'
 import { useFocusTrap } from './useFocusTrap'
 
 const props = defineProps<{
-  line?:       BudgetLine      // defined = edit, undefined = create
-  categories:  Category[]
+  line?:             BudgetLine      // defined = edit, undefined = create
+  rawBudget?:        Budget          // raw DB row when editing (preserves base amount/period)
+  prefillCategoryId?: number | null
+  categories:        Category[]
   /** IDs already budgeted — excluded from the "new budget" dropdown */
-  budgetedIds: number[]
+  budgetedIds:       number[]
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'saved', payload: { categoryId: number; amountCents: number; rollsOver: boolean }): void
+  (e: 'saved', payload: { categoryId: number; amountCents: number; period: string; rollsOver: boolean }): void
 }>()
 
 const isEdit   = computed(() => !!props.line)
@@ -129,20 +145,29 @@ const availableCategories = computed(() => {
 // Form
 interface FormState {
   categoryId: number | ''
+  period:     string
   rollsOver:  boolean
 }
 
-const form = ref<FormState>({ categoryId: '', rollsOver: false })
+const form = ref<FormState>({ categoryId: '', period: 'monthly', rollsOver: false })
 const amountDisplay = ref('0.00')
 
+const periodAmountLabel = computed(() => {
+  if (form.value.period === 'weekly') return 'Weekly budget'
+  if (form.value.period === 'annual') return 'Annual budget'
+  return 'Monthly budget'
+})
+
 watch(
-  () => props.line,
-  (line) => {
+  () => [props.line, props.rawBudget, props.prefillCategoryId] as const,
+  ([line, raw, prefillCatId]) => {
     if (line) {
-      form.value   = { categoryId: line.categoryId, rollsOver: line.rollsOver }
-      amountDisplay.value = (line.budgetCents / 100).toFixed(2)
+      const baseCents = raw?.amountCents ?? line.budgetCents
+      const period = raw?.period || line.period || 'monthly'
+      form.value   = { categoryId: line.categoryId, period, rollsOver: line.rollsOver }
+      amountDisplay.value = (baseCents / 100).toFixed(2)
     } else {
-      form.value   = { categoryId: '', rollsOver: false }
+      form.value   = { categoryId: prefillCatId ?? '', period: 'monthly', rollsOver: false }
       amountDisplay.value = '0.00'
     }
   },
@@ -159,6 +184,7 @@ async function submit() {
   emit('saved', {
     categoryId:  form.value.categoryId as number,
     amountCents: Math.round(raw * 100),
+    period:      form.value.period,
     rollsOver:   form.value.rollsOver,
   })
   // busy stays true until the parent closes this modal

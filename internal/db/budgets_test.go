@@ -355,3 +355,160 @@ func TestCreateBudget_WithEndDate_Roundtrips(t *testing.T) {
 		t.Fatalf("EndDate = %v, want 2026-06-30", list[0].EndDate)
 	}
 }
+
+func TestPeriodTargetCents(t *testing.T) {
+	tests := []struct {
+		name   string
+		amount int64
+		period models.BudgetPeriod
+		from   string
+		to     string
+		want   int64
+	}{
+		{"monthly single month", 30000, models.BudgetMonthly, "2025-03-01", "2025-04-01", 30000},
+		{"monthly two months", 30000, models.BudgetMonthly, "2025-03-01", "2025-05-01", 60000},
+		{"weekly 28-day Feb", 7000, models.BudgetWeekly, "2025-02-01", "2025-03-01", 28000},
+		{"weekly 31-day Mar", 7000, models.BudgetWeekly, "2025-03-01", "2025-04-01", 31000},
+		{"weekly 7-day window", 7500, models.BudgetWeekly, "2025-03-01", "2025-03-08", 7500},
+		{"annual single month", 120000, models.BudgetAnnual, "2025-03-01", "2025-04-01", 10000},
+		{"annual full year", 120000, models.BudgetAnnual, "2025-01-01", "2026-01-01", 120000},
+		{"annual rounds half-up", 10000, models.BudgetAnnual, "2025-03-01", "2025-04-01", 833},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PeriodTargetCents(tc.amount, tc.period, parseTime(tc.from), parseTime(tc.to))
+			if got != tc.want {
+				t.Errorf("PeriodTargetCents(%d, %s, %s..%s) = %d, want %d", tc.amount, tc.period, tc.from, tc.to, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGetBudgetProgress_WeeklyAndAnnualPeriods(t *testing.T) {
+	d := newTestDB(t)
+
+	catWeekly := &models.Category{Name: "WeeklyCat", Color: "#aaa", Icon: "tag"}
+	catAnnual := &models.Category{Name: "AnnualCat", Color: "#bbb", Icon: "tag"}
+	if err := d.CreateCategory(catWeekly); err != nil {
+		t.Fatalf("create catWeekly: %v", err)
+	}
+	if err := d.CreateCategory(catAnnual); err != nil {
+		t.Fatalf("create catAnnual: %v", err)
+	}
+
+	if err := d.CreateBudget(&models.Budget{
+		CategoryID:  catWeekly.ID,
+		AmountCents: 7000, // $70/week -> $280 in 28-day Feb 2025
+		Period:      models.BudgetWeekly,
+		StartDate:   mustDate(2025, 1, 1),
+	}); err != nil {
+		t.Fatalf("CreateBudget weekly: %v", err)
+	}
+	if err := d.CreateBudget(&models.Budget{
+		CategoryID:  catAnnual.ID,
+		AmountCents: 120000, // $1,200/year -> $100/month
+		Period:      models.BudgetAnnual,
+		StartDate:   mustDate(2025, 1, 1),
+	}); err != nil {
+		t.Fatalf("CreateBudget annual: %v", err)
+	}
+
+	budgeted, _, err := d.GetBudgetProgress("2025-02-01", "2025-03-01")
+	if err != nil {
+		t.Fatalf("GetBudgetProgress: %v", err)
+	}
+	if len(budgeted) != 2 {
+		t.Fatalf("budgeted len = %d, want 2", len(budgeted))
+	}
+
+	byCat := map[int64]BudgetWithSpend{}
+	for _, b := range budgeted {
+		byCat[b.Budget.CategoryID] = b
+	}
+	if got := byCat[catWeekly.ID].EffectiveBudgetCents; got != 28000 {
+		t.Errorf("weekly Feb EffectiveBudgetCents = %d, want 28000", got)
+	}
+	if got := byCat[catAnnual.ID].EffectiveBudgetCents; got != 10000 {
+		t.Errorf("annual Feb EffectiveBudgetCents = %d, want 10000", got)
+	}
+}
+
+func TestGetBudgetProgress_RolloverCarryAndReset(t *testing.T) {
+	d := newTestDB(t)
+	accID := insertTestAccount(t, d, "RolloverAcct")
+
+	catRoll := &models.Category{Name: "DiningRoll", Color: "#aaa", Icon: "tag"}
+	catNoRoll := &models.Category{Name: "DiningFlat", Color: "#bbb", Icon: "tag"}
+	if err := d.CreateCategory(catRoll); err != nil {
+		t.Fatalf("create catRoll: %v", err)
+	}
+	if err := d.CreateCategory(catNoRoll); err != nil {
+		t.Fatalf("create catNoRoll: %v", err)
+	}
+
+	// $200/mo starting Jan 2025, rolls over.
+	if err := d.CreateBudget(&models.Budget{
+		CategoryID:  catRoll.ID,
+		AmountCents: 20000,
+		Period:      models.BudgetMonthly,
+		RollsOver:   true,
+		StartDate:   mustDate(2025, 1, 1),
+	}); err != nil {
+		t.Fatalf("CreateBudget rolling: %v", err)
+	}
+	// $200/mo starting Jan 2025, does NOT roll over.
+	if err := d.CreateBudget(&models.Budget{
+		CategoryID:  catNoRoll.ID,
+		AmountCents: 20000,
+		Period:      models.BudgetMonthly,
+		RollsOver:   false,
+		StartDate:   mustDate(2025, 1, 1),
+	}); err != nil {
+		t.Fatalf("CreateBudget non-rolling: %v", err)
+	}
+
+	// Jan: spend $120 in both -> rolling carries +$80 into Feb; non-rolling carries $0.
+	// Feb: spend $100 in rolling -> available $280 - $100 = +$180 carries into Mar.
+	// Mar: spend $400 in rolling -> available $380 - $400 = -$20 -> resets to $0 carry into Apr.
+	txs := []models.Transaction{
+		{AccountID: accID, Date: mustDate(2025, 1, 10), AmountCents: -12000, Payee: "JanRoll", CategoryID: i64ptr(catRoll.ID)},
+		{AccountID: accID, Date: mustDate(2025, 1, 10), AmountCents: -12000, Payee: "JanFlat", CategoryID: i64ptr(catNoRoll.ID)},
+		// Transfer in Jan should not reduce rollover carry.
+		{AccountID: accID, Date: mustDate(2025, 1, 12), AmountCents: -9999, Payee: "Xfer", CategoryID: i64ptr(catRoll.ID), IsTransfer: true},
+		{AccountID: accID, Date: mustDate(2025, 2, 15), AmountCents: -10000, Payee: "FebRoll", CategoryID: i64ptr(catRoll.ID)},
+		{AccountID: accID, Date: mustDate(2025, 3, 20), AmountCents: -40000, Payee: "MarOverspend", CategoryID: i64ptr(catRoll.ID)},
+	}
+	for i := range txs {
+		if err := d.CreateTransaction(&txs[i]); err != nil {
+			t.Fatalf("CreateTransaction %d: %v", i, err)
+		}
+	}
+
+	checkMonth := func(from, to string, wantRollover, wantEffective, wantFlat int64) {
+		t.Helper()
+		budgeted, _, err := d.GetBudgetProgress(from, to)
+		if err != nil {
+			t.Fatalf("GetBudgetProgress(%s..%s): %v", from, to, err)
+		}
+		byCat := map[int64]BudgetWithSpend{}
+		for _, b := range budgeted {
+			byCat[b.Budget.CategoryID] = b
+		}
+		r := byCat[catRoll.ID]
+		if r.RolloverCents != wantRollover || r.EffectiveBudgetCents != wantEffective {
+			t.Errorf("%s..%s rolling: Rollover=%d Effective=%d, want %d/%d",
+				from, to, r.RolloverCents, r.EffectiveBudgetCents, wantRollover, wantEffective)
+		}
+		f := byCat[catNoRoll.ID]
+		if f.RolloverCents != 0 || f.EffectiveBudgetCents != wantFlat {
+			t.Errorf("%s..%s flat: Rollover=%d Effective=%d, want 0/%d",
+				from, to, f.RolloverCents, f.EffectiveBudgetCents, wantFlat)
+		}
+	}
+
+	checkMonth("2025-01-01", "2025-02-01", 0, 20000, 20000)
+	checkMonth("2025-02-01", "2025-03-01", 8000, 28000, 20000)
+	checkMonth("2025-03-01", "2025-04-01", 18000, 38000, 20000)
+	checkMonth("2025-04-01", "2025-05-01", 0, 20000, 20000)
+}

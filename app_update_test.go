@@ -4,10 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -181,4 +185,164 @@ func TestExtractZip_EmptyArchive_NoError(t *testing.T) {
 	if err := extractZip(zipPath, filepath.Join(dir, "out")); err != nil {
 		t.Errorf("empty archive: unexpected error: %v", err)
 	}
+}
+
+func TestExtractZip_Symlink_Rejected(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "symlink.zip")
+
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	hdr := &zip.FileHeader{Name: "kino.app/Contents/MacOS/link", Method: zip.Store}
+	hdr.SetMode(os.ModeSymlink | 0777)
+	entry, err := w.CreateHeader(hdr)
+	if err != nil {
+		t.Fatalf("CreateHeader: %v", err)
+	}
+	if _, err := entry.Write([]byte("/etc/passwd")); err != nil {
+		t.Fatalf("Write symlink target: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close zip: %v", err)
+	}
+	if err := os.WriteFile(zipPath, buf.Bytes(), 0600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	err = extractZip(zipPath, filepath.Join(dir, "extracted"))
+	if err == nil {
+		t.Fatal("expected error for symlink entry in archive, got nil")
+	}
+	if !strings.Contains(err.Error(), "symlink") {
+		t.Errorf("error %q should mention symlink", err)
+	}
+}
+
+// ── SHA-256 verification helpers ──────────────────────────────────────────────
+
+func TestNewUpdater_ConfiguresValidator(t *testing.T) {
+	u, err := newUpdater()
+	if err != nil {
+		t.Fatalf("newUpdater: %v", err)
+	}
+	if u == nil {
+		t.Fatal("newUpdater returned nil updater")
+	}
+}
+
+func TestParseSHA256Checksum_Variants(t *testing.T) {
+	raw := sha256.Sum256([]byte("hello kino"))
+	hexDigest := hex.EncodeToString(raw[:])
+
+	t.Run("shasum format matching filename", func(t *testing.T) {
+		got, err := parseSHA256Checksum([]byte(hexDigest+"  kino-v0.2.0-darwin-arm64.zip\n"), "kino-v0.2.0-darwin-arm64.zip")
+		if err != nil {
+			t.Fatalf("parseSHA256Checksum: %v", err)
+		}
+		if !bytes.Equal(got, raw[:]) {
+			t.Errorf("digest = %x, want %x", got, raw)
+		}
+	})
+
+	t.Run("binary mode asterisk filename", func(t *testing.T) {
+		got, err := parseSHA256Checksum([]byte(hexDigest+" *kino-v0.2.0-darwin-arm64.zip\n"), "kino-v0.2.0-darwin-arm64.zip")
+		if err != nil {
+			t.Fatalf("parseSHA256Checksum: %v", err)
+		}
+		if !bytes.Equal(got, raw[:]) {
+			t.Errorf("digest = %x, want %x", got, raw)
+		}
+	})
+
+	t.Run("bare digest without filename", func(t *testing.T) {
+		got, err := parseSHA256Checksum([]byte(hexDigest+"\n"), "kino-v0.2.0-darwin-arm64.zip")
+		if err != nil {
+			t.Fatalf("parseSHA256Checksum: %v", err)
+		}
+		if !bytes.Equal(got, raw[:]) {
+			t.Errorf("digest = %x, want %x", got, raw)
+		}
+	})
+
+	t.Run("multiline checksums selects matching asset", func(t *testing.T) {
+		other := sha256.Sum256([]byte("other"))
+		body := fmt.Sprintf("%x  kino-v0.2.0-linux-amd64.tar.gz\n%s  kino-v0.2.0-darwin-arm64.zip\n", other, hexDigest)
+		got, err := parseSHA256Checksum([]byte(body), "kino-v0.2.0-darwin-arm64.zip")
+		if err != nil {
+			t.Fatalf("parseSHA256Checksum: %v", err)
+		}
+		if !bytes.Equal(got, raw[:]) {
+			t.Errorf("digest = %x, want %x", got, raw)
+		}
+	})
+
+	t.Run("filename mismatch rejected", func(t *testing.T) {
+		_, err := parseSHA256Checksum([]byte(hexDigest+"  different-file.zip\n"), "kino-v0.2.0-darwin-arm64.zip")
+		if err == nil {
+			t.Fatal("expected error for mismatched filename")
+		}
+	})
+
+	t.Run("invalid digest length rejected", func(t *testing.T) {
+		_, err := parseSHA256Checksum([]byte("deadbeef  kino.zip\n"), "kino.zip")
+		if err == nil {
+			t.Fatal("expected error for short digest")
+		}
+	})
+
+	t.Run("empty file rejected", func(t *testing.T) {
+		_, err := parseSHA256Checksum([]byte("   \n"), "kino.zip")
+		if err == nil {
+			t.Fatal("expected error for empty checksum file")
+		}
+	})
+}
+
+func TestFetchAndVerifySHA256(t *testing.T) {
+	payload := []byte("signed release archive bytes")
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	filePath := filepath.Join(t.TempDir(), "kino-v0.2.0-darwin-arm64.zip")
+	if err := os.WriteFile(filePath, payload, 0600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	t.Run("matching checksum succeeds", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, "%s  kino-v0.2.0-darwin-arm64.zip\n", hexSum)
+		}))
+		defer srv.Close()
+
+		if err := fetchAndVerifySHA256(context.Background(), srv.URL, filePath, "kino-v0.2.0-darwin-arm64.zip"); err != nil {
+			t.Fatalf("fetchAndVerifySHA256: %v", err)
+		}
+	})
+
+	t.Run("mismatched checksum fails", func(t *testing.T) {
+		wrong := strings.Repeat("0", 64)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, "%s  kino-v0.2.0-darwin-arm64.zip\n", wrong)
+		}))
+		defer srv.Close()
+
+		err := fetchAndVerifySHA256(context.Background(), srv.URL, filePath, "kino-v0.2.0-darwin-arm64.zip")
+		if err == nil {
+			t.Fatal("expected checksum mismatch error, got nil")
+		}
+		if !strings.Contains(err.Error(), "sha256 mismatch") {
+			t.Errorf("error %q should mention sha256 mismatch", err)
+		}
+	})
+
+	t.Run("missing checksum asset fails", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "not found", http.StatusNotFound)
+		}))
+		defer srv.Close()
+
+		if err := fetchAndVerifySHA256(context.Background(), srv.URL, filePath, "kino-v0.2.0-darwin-arm64.zip"); err == nil {
+			t.Fatal("expected HTTP 404 error, got nil")
+		}
+	})
 }

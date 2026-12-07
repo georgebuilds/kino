@@ -78,5 +78,35 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run unit tests with coverage
+        run: npm run test:coverage
+
+      - name: Upload frontend coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: frontend/coverage/lcov.info
+          flags: frontend
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+
       - name: Typecheck and build
         run: npm run build
+
+  knowledge:
+    name: Validate OKF v0.3 knowledge bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install knp
+        run: go install github.com/georgebuilds/knopher/cmd/knp@v0.2.0
+
+      - name: Validate docs/knowledge and AGENTS.md links
+        run: |
+          "$(go env GOPATH)/bin/knp" --root docs/knowledge validate --strict --check-links-from AGENTS.md

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
   GetBudgetPage,
+  ListBudgets,
   CreateBudget,
   UpdateBudget,
   DeleteBudget,
@@ -14,9 +15,10 @@ export type UnbudgetedLine  = main.UnbudgetedLine
 export type Budget          = models.Budget
 
 export const useBudgetsStore = defineStore('budgets', () => {
-  const page    = ref<BudgetPage | null>(null)
-  const loading = ref(false)
-  const error   = ref<string | null>(null)
+  const page       = ref<BudgetPage | null>(null)
+  const rawBudgets = ref<Budget[]>([])
+  const loading    = ref(false)
+  const error      = ref<string | null>(null)
 
   // Active month
   const now = new Date()
@@ -30,12 +32,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
     loading.value = true
     error.value   = null
     try {
-      page.value = await GetBudgetPage(year.value, month.value)
+      const [pageData, budgets] = await Promise.all([
+        GetBudgetPage(year.value, month.value),
+        ListBudgets(),
+      ])
+      page.value = pageData
+      rawBudgets.value = budgets ?? []
     } catch (e: any) {
       error.value = e?.message ?? 'Failed to load budgets'
     } finally {
       loading.value = false
     }
+  }
+
+  function findRawById(id: number): Budget | null {
+    return rawBudgets.value.find(b => b.id === id) ?? null
   }
 
   async function prevMonth() {
@@ -69,12 +80,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
         lines: page.value.lines?.filter(l => l.id !== id) ?? [],
       } as BudgetPage
     }
+    rawBudgets.value = rawBudgets.value.filter(b => b.id !== id)
     await fetch()
   }
 
   return {
-    page, loading, error, year, month,
-    fetch, prevMonth, nextMonth,
+    page, rawBudgets, loading, error, year, month,
+    fetch, findRawById, prevMonth, nextMonth,
     create, update, remove,
   }
 })

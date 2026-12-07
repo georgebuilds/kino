@@ -42,8 +42,11 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(_ context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.db != nil {
 		_ = a.db.Close()
+		a.db = nil
 	}
 }
 
@@ -100,13 +103,17 @@ func (a *App) OpenFile() (FileState, error) {
 
 // MoveFile lets the user relocate the current .kino file (e.g. into iCloud).
 func (a *App) MoveFile() (FileState, error) {
+	a.mu.RLock()
 	if a.db == nil {
+		a.mu.RUnlock()
 		return FileState{}, fmt.Errorf("no file is open")
 	}
+	defaultName := filepath.Base(a.db.Path)
+	a.mu.RUnlock()
 
 	newPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Move Kino file",
-		DefaultFilename: filepath.Base(a.db.Path),
+		DefaultFilename: defaultName,
 		Filters: []runtime.FileFilter{
 			{DisplayName: "Kino files (*.kino)", Pattern: "*.kino"},
 		},
@@ -115,8 +122,36 @@ func (a *App) MoveFile() (FileState, error) {
 		return FileState{}, err
 	}
 
+	return a.moveFileTo(newPath)
+}
+
+func (a *App) moveFileTo(newPath string) (FileState, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.db == nil {
+		return FileState{}, fmt.Errorf("no file is open")
+	}
+	if filepath.Ext(newPath) != ".kino" {
+		return FileState{}, fmt.Errorf("kino: file must have .kino extension")
+	}
+
 	oldPath := a.db.Path
-	_ = a.db.Close()
+	if filepath.Clean(oldPath) == filepath.Clean(newPath) {
+		return FileState{Path: oldPath, IsOpen: true}, nil
+	}
+
+	// Flush all pending WAL frames into the main database file before closing
+	// and renaming so no committed writes are left behind in a sidecar -wal file.
+	if err := a.db.Checkpoint(); err != nil {
+		return FileState{}, fmt.Errorf("move failed: %w", err)
+	}
+	if err := a.db.Close(); err != nil {
+		if reopened, rerr := db.Open(oldPath); rerr == nil {
+			a.db = reopened
+		}
+		return FileState{}, fmt.Errorf("move failed: close database: %w", err)
+	}
 	a.db = nil
 
 	if err := os.Rename(oldPath, newPath); err != nil {
@@ -127,7 +162,7 @@ func (a *App) MoveFile() (FileState, error) {
 				}
 				return FileState{}, fmt.Errorf("move failed: %w", cerr)
 			}
-			if rerr := os.Remove(oldPath); rerr != nil {
+			if rerr := os.Remove(oldPath); rerr != nil && a.ctx != nil {
 				runtime.LogWarningf(a.ctx, "move: copied to %s but failed to remove %s: %v", newPath, oldPath, rerr)
 			}
 		} else {
@@ -138,7 +173,14 @@ func (a *App) MoveFile() (FileState, error) {
 		}
 	}
 
-	return a.openPath(newPath, false)
+	opened, err := db.Open(newPath)
+	if err != nil {
+		return FileState{}, err
+	}
+	a.db = opened
+	_ = saveLastFilePath(newPath)
+
+	return FileState{Path: newPath, IsOpen: true}, nil
 }
 
 func isCrossDeviceErr(err error) bool {

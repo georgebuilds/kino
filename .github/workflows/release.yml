@@ -23,6 +23,10 @@ on:
         description: Build macOS arm64
         type: boolean
         default: true
+      sign_mac:
+        description: Attempt Developer ID signing and notarization on macOS (falls back to ad-hoc signing on failure)
+        type: boolean
+        default: true
       build_linux:
         description: Build Linux x64
         type: boolean
@@ -72,7 +76,9 @@ jobs:
   build_mac:
     needs: prepare
     if: ${{ inputs.build_mac }}
-    runs-on: macos-14 # Apple Silicon — same arch as the artifact.
+    runs-on: macos-15 # Apple Silicon (arm64), same arch as the artifact.
+    outputs:
+      mac_signed: ${{ steps.sign.outputs.mac_signed }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -114,27 +120,41 @@ jobs:
           file build/bin/kino.app/Contents/MacOS/kino
 
       # ====================================================================
-      # macOS code signing + notarization
+      # macOS code signing + notarization (with ad-hoc fallback)
       # ====================================================================
-      # Required repo secrets:
-      #   APPLE_CERTIFICATE           — base64-encoded Developer ID .p12
-      #   APPLE_CERTIFICATE_PASSWORD  — password for the .p12
-      #   APPLE_SIGNING_IDENTITY      — e.g. "Developer ID Application: Name (TEAMID)"
-      #   APPLE_ID                    — Apple ID email
-      #   APPLE_PASSWORD              — app-specific password (NOT the iCloud one)
-      #   APPLE_TEAM_ID               — 10-char team ID
-      #   KEYCHAIN_PASSWORD           — any string; locks the temp keychain
+      # Required repo secrets for Developer ID signing + notarization:
+      #   APPLE_CERTIFICATE           - base64-encoded Developer ID .p12
+      #   APPLE_CERTIFICATE_PASSWORD  - password for the .p12
+      #   APPLE_SIGNING_IDENTITY      - e.g. "Developer ID Application: Name (TEAMID)"
+      #   APPLE_ID                    - Apple ID email
+      #   APPLE_PASSWORD              - app-specific password (NOT the iCloud one)
+      #   APPLE_TEAM_ID               - 10-char team ID
+      #   KEYCHAIN_PASSWORD           - any string; locks the temp keychain
       - name: Import signing certificate
+        id: import_cert
+        if: ${{ inputs.sign_mac }}
+        continue-on-error: true
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
+          if [[ -z "$APPLE_CERTIFICATE" || -z "$APPLE_CERTIFICATE_PASSWORD" || -z "$APPLE_SIGNING_IDENTITY" || -z "$APPLE_ID" || -z "$APPLE_PASSWORD" || -z "$APPLE_TEAM_ID" || -z "$KEYCHAIN_PASSWORD" ]]; then
+            echo "::warning::Missing one or more Apple signing/notarization secrets; falling back to ad-hoc signing."
+            exit 1
+          fi
+
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          trap 'rm -f "$CERT_PATH"' EXIT
+
           echo -n "$APPLE_CERTIFICATE" | base64 --decode -o "$CERT_PATH"
 
-          # Isolated keychain — leaves the runner's login keychain untouched.
+          # Isolated keychain leaves the runner's login keychain untouched.
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
@@ -149,9 +169,10 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN_PATH" \
             $(security list-keychain -d user | tr -d '"')
 
-          rm -f "$CERT_PATH"
-
-      - name: Sign kino.app
+      - name: Sign kino.app (Developer ID)
+        id: sign_devid
+        if: ${{ inputs.sign_mac && steps.import_cert.outcome == 'success' }}
+        continue-on-error: true
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -164,23 +185,60 @@ jobs:
           /usr/bin/codesign --verify --deep --strict --verbose=2 build/bin/kino.app
 
       - name: Notarize and staple
+        id: notarize
+        if: ${{ inputs.sign_mac && steps.sign_devid.outcome == 'success' }}
+        continue-on-error: true
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           NOTARIZE_ZIP="$RUNNER_TEMP/kino-notarize.zip"
+          trap 'rm -f "$NOTARIZE_ZIP"' EXIT
           # notarytool wants a zip/dmg/pkg, not a bare .app.
           ditto -c -k --keepParent build/bin/kino.app "$NOTARIZE_ZIP"
           xcrun notarytool submit "$NOTARIZE_ZIP" \
             --apple-id "$APPLE_ID" \
             --password "$APPLE_PASSWORD" \
             --team-id "$APPLE_TEAM_ID" \
-            --wait
-          # Staple onto the .app (not the zip — stapler can't write into archives).
+            --wait \
+            --timeout 15m
+          # Staple onto the .app (not the zip; stapler cannot write into archives).
           # Subsequent ditto will preserve the stapled ticket inside the new zip.
           xcrun stapler staple build/bin/kino.app
           /usr/sbin/spctl --assess --type execute --verbose build/bin/kino.app
+
+      - name: Finalize macOS signing (ad-hoc fallback)
+        id: sign
+        env:
+          SIGN_MAC: ${{ inputs.sign_mac }}
+          IMPORT_OUTCOME: ${{ steps.import_cert.outcome }}
+          DEVID_OUTCOME: ${{ steps.sign_devid.outcome }}
+          NOTARIZE_OUTCOME: ${{ steps.notarize.outcome }}
+        run: |
+          if [[ "$SIGN_MAC" == "true" && "$NOTARIZE_OUTCOME" == "success" ]]; then
+            echo "macOS bundle signed with Developer ID and notarized."
+            echo "mac_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$SIGN_MAC" == "true" ]]; then
+              echo "::warning::Developer ID signing/notarization did not complete (import=$IMPORT_OUTCOME, sign=$DEVID_OUTCOME, notarize=$NOTARIZE_OUTCOME); falling back to ad-hoc signing."
+            else
+              echo "sign_mac=false; applying ad-hoc signature."
+            fi
+            rm -f build/bin/kino.app/Contents/CodeResources
+            /usr/bin/codesign --force --deep --sign - build/bin/kino.app
+            /usr/bin/codesign --verify --deep --strict --verbose=2 build/bin/kino.app
+            echo "mac_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clean up temporary signing artifacts
+        if: always()
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          if [[ -f "$KEYCHAIN_PATH" ]]; then
+            security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || rm -f "$KEYCHAIN_PATH"
+          fi
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/kino-notarize.zip"
 
       - name: Stage release artifacts
         run: |
@@ -348,6 +406,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.prepare.outputs.tag }}
       MAC_RESULT: ${{ needs.build_mac.result }}
+      MAC_SIGNED: ${{ needs.build_mac.outputs.mac_signed }}
       LINUX_RESULT: ${{ needs.build_linux.result }}
       WINDOWS_RESULT: ${{ needs.build_windows.result }}
     steps:
@@ -357,19 +416,74 @@ jobs:
         with:
           path: artifacts
 
-      - name: Inspect artifacts
-        run: find artifacts -type f | sort
+      - name: Inspect and validate artifacts
+        run: |
+          if [[ ! -d artifacts ]]; then
+            echo "No artifacts directory found; refusing to publish an empty release." >&2
+            exit 1
+          fi
+
+          shopt -s nullglob
+          ASSETS=()
+          check_platform() {
+            local plat="$1"
+            local result="$2"
+            local files=( "artifacts/${plat}/"* )
+            local plat_files=()
+            for f in "${files[@]}"; do
+              if [[ -f "$f" ]]; then
+                plat_files+=("$f")
+                ASSETS+=("$f")
+              fi
+            done
+            if [[ "$result" == "success" && "${#plat_files[@]}" -eq 0 ]]; then
+              echo "Platform job '$plat' succeeded, but no files were found in artifacts/${plat}/." >&2
+              exit 1
+            fi
+          }
+
+          check_platform mac "$MAC_RESULT"
+          check_platform linux "$LINUX_RESULT"
+          check_platform windows "$WINDOWS_RESULT"
+
+          if [[ "${#ASSETS[@]}" -eq 0 ]]; then
+            echo "No platform release artifacts were collected; refusing to publish an empty release." >&2
+            exit 1
+          fi
+
+          printf '%s\n' "${ASSETS[@]}" | sort
 
       - name: Create release
         env:
           NOTES: ${{ inputs.notes }}
         run: |
+          shopt -s nullglob
+          ASSETS=()
+          for plat in mac linux windows; do
+            for f in "artifacts/${plat}/"*; do
+              if [[ -f "$f" ]]; then
+                ASSETS+=("$f")
+              fi
+            done
+          done
+
+          if [[ "${#ASSETS[@]}" -eq 0 ]]; then
+            echo "No platform release artifacts were collected; refusing to publish an empty release." >&2
+            exit 1
+          fi
+
           BODY="# kino ${TAG}"$'\n\n'
           BODY+="Local-first personal finance desktop app. Your data lives in a single \`.kino\` file on your machine — no accounts, no sync, no telemetry."$'\n\n'
           if [[ "$MAC_RESULT" == "success" ]]; then
             BODY+="## macOS (Apple Silicon)"$'\n\n'
             BODY+="1. Download \`kino-${TAG}-darwin-arm64.zip\` and unzip it."$'\n'
-            BODY+="2. Drag \`kino.app\` into /Applications and double-click. Signed and notarized — no Gatekeeper prompt."$'\n\n'
+            if [[ "$MAC_SIGNED" == "true" ]]; then
+              BODY+="2. Drag \`kino.app\` into /Applications and double-click. Signed with Developer ID and notarized (no Gatekeeper prompt)."$'\n\n'
+            else
+              BODY+="2. Drag \`kino.app\` into /Applications."$'\n'
+              BODY+="3. Ad-hoc signed (not notarized with Apple Developer ID). Before launching the first time, clear the Gatekeeper quarantine attribute:"$'\n'
+              BODY+="   \`xattr -cr /Applications/kino.app\`"$'\n\n'
+            fi
           fi
           if [[ "$LINUX_RESULT" == "success" ]]; then
             BODY+="## Linux (x86_64)"$'\n\n'
@@ -384,14 +498,4 @@ jobs:
           fi
 
           FINAL="${NOTES:-$BODY}"
-          gh release create "$TAG" --title "$TAG" --notes "$FINAL"
-
-          # Each build job uploads its release/ directory as an artifact named
-          # after the platform; download-artifact lays them out as
-          # artifacts/<platform>/<files>. Glob each platform separately so a
-          # missing one is just a no-op.
-          for plat in mac linux windows; do
-            if compgen -G "artifacts/${plat}/*" > /dev/null; then
-              gh release upload "$TAG" artifacts/${plat}/* --clobber
-            fi
-          done
+          gh release create "$TAG" "${ASSETS[@]}" --title "$TAG" --notes "$FINAL"

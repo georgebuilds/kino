@@ -2,69 +2,97 @@
 
 [![codecov](https://codecov.io/gh/georgebuilds/kino/graph/badge.svg?branch=main)](https://codecov.io/gh/georgebuilds/kino)
 
-A local-first personal finance desktop app built with Go, Vue 3, and Wails.
+A local-first personal finance desktop app built with Go, Vue 3, and Wails v2.
+
+## Download
+
+Prebuilt binaries are published on [GitHub Releases](https://github.com/georgebuilds/kino/releases/latest) with SHA-256 checksums beside every asset:
+
+- **macOS (Apple Silicon, arm64):** Download `kino-<version>-darwin-arm64.zip`, unzip, and drag `kino.app` into `/Applications`. Signed and notarized.
+- **Linux (x86_64):** Download `kino-<version>-linux-amd64.tar.gz`, extract, and run `./kino`. Requires `libgtk-3` and `libwebkit2gtk-4.1` (Ubuntu 24.04 / Debian 13+).
+- **Windows (x64):** Download `kino-<version>-windows-amd64.zip`, unzip, and run `kino.exe`. Requires WebView2 (preinstalled on Windows 11).
+
+You can also browse [all releases](https://github.com/georgebuilds/kino/releases).
 
 ## Features
 
-- **Multi-account tracking** — checking, savings, credit cards, investments, loans, crypto, cash
-- **Transaction management** — create, edit, categorize, reconcile, and filter transactions
-- **Import** — CSV and OFX/QFX file import with exact and fuzzy duplicate detection
-- **Budgets** — monthly, weekly, and annual budgets with optional rollover
-- **Cash flow** — Sankey diagram showing income sources flowing to expense categories
-- **Net worth** — 12 or 24-month history snapshots
-- **Goals** — savings goal tracking linked to accounts
-- **Local data** — all data lives in a single `.kino` SQLite file you own and control
+- **Multi-account tracking** for checking, savings, credit cards, investments, loans, crypto, and cash accounts
+- **Transaction management** to create, edit, categorize, reconcile, search, filter, and link transfer pairs
+- **Statement import** for CSV and OFX/QFX files with exact-hash and fuzzy duplicate detection
+- **Budgets** with monthly, weekly, and annual calendar-period normalization and optional unspent rollover
+- **Cash flow** with an interactive SVG Sankey diagram from income sources to expense categories
+- **Net worth** with 12-month and 24-month historical snapshots
+- **Local data** stored in a single `.kino` SQLite file you own and control
 
 ## Privacy
 
-No accounts, no sync servers, no telemetry. Your `.kino` file can be stored anywhere — iCloud Drive, Dropbox, Google Drive, OneDrive, or just your local disk.
+No accounts, no backend servers, no bank-sync integrations, and no telemetry. Your `.kino` file is created with `0600` permissions and can be stored locally or in any synced folder you choose (iCloud Drive, Dropbox, Google Drive, OneDrive, or Proton Drive). The only optional outbound network request is checking GitHub Releases for app updates.
 
 ## Development
 
-**Prerequisites:** Go 1.24+, Node 18+, [Wails v2](https://wails.io/docs/gettingstarted/installation)
+**Prerequisites:** Go 1.26+, Node 22+, [Wails v2](https://wails.io/docs/gettingstarted/installation) (on Linux, install `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, and `pkg-config`).
 
 ```bash
-# Install Wails CLI
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+# Install Wails CLI (matching go.mod)
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 
-# Live development (hot reload)
+# Live development with hot reload
 wails dev
 
-# Production build
+# Production build (add -tags webkit2_41 on Ubuntu 24.04 / Debian 13+)
 wails build
 ```
 
-The dev server also exposes a browser UI at `http://localhost:34115` with access to all Go methods via devtools.
+During `wails dev`, a browser-accessible UI is also available at `http://localhost:34115`.
+
+### Running tests
+
+```bash
+# Backend tests (Linux with WebKitGTK 4.1)
+go test -race -count=1 -tags webkit2_41 ./...
+
+# Frontend unit tests and production bundle check
+npm --prefix frontend ci
+npm --prefix frontend test
+npm --prefix frontend run build
+
+# Validate the in-repo OKF v0.3 knowledge bundle
+knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
+```
 
 ## Architecture
 
 | Layer | Technology |
 |-------|-----------|
 | Desktop shell | Wails v2 |
-| Backend | Go |
-| Frontend | Vue 3 + TypeScript + Vite + Tailwind CSS |
-| Database | SQLite (WAL mode, via `modernc.org/sqlite`) |
-| Charts | Chart.js |
+| Backend | Go 1.26+ |
+| Frontend | Vue 3 + TypeScript + Vite + Pinia + Vue Router + plain CSS tokens |
+| Charts & Icons | Custom inline SVG charts + `lucide-vue-next` |
+| Database | SQLite (WAL mode, `foreign_keys = ON`, via `modernc.org/sqlite`) |
 
 **Backend modules:**
 
-| File | Responsibility |
+| Path | Responsibility |
 |------|---------------|
-| `app.go` | DB lifecycle, file open/create/move, MRU tracking |
+| `app.go` | DB lifecycle, file open/create/move (with WAL checkpointing), MRU tracking |
 | `app_accounts.go` | Account CRUD |
-| `app_transactions.go` | Transaction CRUD, filters, transfer pairs |
-| `app_categories.go` | Category CRUD (hierarchical) |
-| `app_budgets.go` | Budget CRUD with rollover logic |
-| `app_cashflow.go` | Sankey diagram data |
+| `app_transactions.go` | Transaction CRUD, filters, balance recalculation |
+| `app_categories.go` | Hierarchical category CRUD and transaction reassignment |
+| `app_budgets.go` | Budget CRUD and monthly progress view |
+| `app_cashflow.go` | Sankey diagram data aggregation |
 | `app_networth.go` | Net worth history snapshots |
-| `app_summary.go` | Monthly aggregation (income, expenses, savings) |
-| `app_import.go` | CSV/OFX import, duplicate detection |
-| `internal/db/` | SQLite connection, schema migrations, all queries |
-| `internal/models/` | Shared data types |
-| `internal/importer/` | CSV and OFX parsers |
+| `app_summary.go` | Monthly overview aggregation (income, expenses, savings) |
+| `app_import.go` | CSV and OFX/QFX import, fuzzy duplicate resolution |
+| `app_update.go` | GitHub Releases update checks, SHA-256 verification, macOS `codesign` verification |
+| `internal/db/` | SQLite connection, schema migrations, period/rollover budget math, queries |
+| `internal/models/` | Shared Go data types |
+| `internal/importer/` | CSV and OFX/QFX statement parsers |
 
 **Key conventions:**
-- All monetary values are stored as `int64` cents (no floating-point)
+
+- All monetary values are stored and computed in `int64` cents (no floating-point arithmetic)
 - Transfer transactions are linked in pairs via `TransferPairID`
 - Schema migrations are idempotent and version-gated via `kino_meta`
-- The frontend calls Go methods directly via Wails RPC bindings
+- The frontend calls Go methods directly via generated Wails RPC bindings (`frontend/wailsjs/`)
+
+Further technical documentation lives in the OKF v0.3 knowledge bundle at [docs/knowledge/index.md](docs/knowledge/index.md).

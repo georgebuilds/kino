@@ -1,11 +1,10 @@
 package main
 
 import (
-	"io"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"kino/internal/db"
@@ -21,7 +20,7 @@ func TestCopyFileContents_HappyPath(t *testing.T) {
 		t.Fatalf("write src: %v", err)
 	}
 
-	if err := copyFileContents(src, dst); err != nil {
+	if _, err := copyFileContents(src, dst); err != nil {
 		t.Fatalf("copyFileContents: %v", err)
 	}
 
@@ -33,13 +32,9 @@ func TestCopyFileContents_HappyPath(t *testing.T) {
 		t.Errorf("dst content = %q, want %q", string(got), "hello")
 	}
 
-	// Calling again should succeed because dst is overwritten (O_TRUNC)
-	if err := copyFileContents(src, dst); err != nil {
-		t.Errorf("second copyFileContents to same dst should succeed: %v", err)
-	}
 }
 
-func TestCopyFileContents_DestExists_Overwrites(t *testing.T) {
+func TestCopyFileContents_DestExists_PreservesDestination(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.txt")
 	dst := filepath.Join(dir, "dst.txt")
@@ -52,45 +47,23 @@ func TestCopyFileContents_DestExists_Overwrites(t *testing.T) {
 		t.Fatalf("write dst: %v", err)
 	}
 
-	if err := copyFileContents(src, dst); err != nil {
-		t.Fatalf("copyFileContents should overwrite existing dst: %v", err)
+	if _, err := copyFileContents(src, dst); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("copyFileContents should reject existing dst: %v", err)
 	}
 	got, err := os.ReadFile(dst)
 	if err != nil {
 		t.Fatalf("read dst: %v", err)
 	}
-	if string(got) != "new content" {
-		t.Errorf("dst content = %q, want %q", string(got), "new content")
+	if string(got) != "old content" {
+		t.Errorf("dst content = %q, want %q", string(got), "old content")
 	}
 }
 
 func TestCopyFileContents_MissingSource_Errors(t *testing.T) {
 	dir := t.TempDir()
-	err := copyFileContents(filepath.Join(dir, "nonexistent.txt"), filepath.Join(dir, "dst.txt"))
+	_, err := copyFileContents(filepath.Join(dir, "nonexistent.txt"), filepath.Join(dir, "dst.txt"))
 	if err == nil {
 		t.Error("expected error for missing source")
-	}
-}
-
-func TestIsCrossDeviceErr_DirectEXDEV(t *testing.T) {
-	if !isCrossDeviceErr(syscall.EXDEV) {
-		t.Error("isCrossDeviceErr(syscall.EXDEV) should be true")
-	}
-}
-
-func TestIsCrossDeviceErr_WrappedInLinkError(t *testing.T) {
-	linkErr := &os.LinkError{Op: "rename", Old: "a", New: "b", Err: syscall.EXDEV}
-	if !isCrossDeviceErr(linkErr) {
-		t.Error("isCrossDeviceErr(&LinkError{EXDEV}) should be true")
-	}
-}
-
-func TestIsCrossDeviceErr_OtherError_False(t *testing.T) {
-	if isCrossDeviceErr(io.EOF) {
-		t.Error("isCrossDeviceErr(io.EOF) should be false")
-	}
-	if isCrossDeviceErr(nil) {
-		t.Error("isCrossDeviceErr(nil) should be false")
 	}
 }
 
@@ -249,5 +222,113 @@ func TestMoveFileTo_RejectsStaleSource(t *testing.T) {
 	}
 	if state := a.GetFileState(); !state.IsOpen || state.Path != newPath {
 		t.Fatalf("current ledger changed: %+v", state)
+	}
+}
+
+func TestMoveFileTo_OccupiedDestinationPreservesBothLedgers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp(t)
+	t.Cleanup(func() { a.shutdown(nil) })
+	insertTestAccount(t, a, "Source account")
+	previous := a.GetFileState()
+
+	destination := newTestApp(t)
+	insertTestAccount(t, destination, "Destination account")
+	path := destination.GetFileState().Path
+	destination.shutdown(nil)
+
+	if _, err := a.moveFileTo(path, a.db); err == nil || !strings.Contains(err.Error(), "Choose a different filename") {
+		t.Fatalf("expected a destination collision message, got %v", err)
+	}
+	if state := a.GetFileState(); state != previous {
+		t.Fatalf("active ledger = %+v, want %+v", state, previous)
+	}
+	accounts, err := a.ListAccounts()
+	if err != nil || len(accounts) != 1 || accounts[0].Name != "Source account" {
+		t.Fatalf("source accounts = %v, err = %v", accounts, err)
+	}
+	reopened, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	accounts, err = reopened.ListAccounts()
+	if err != nil || len(accounts) != 1 || accounts[0].Name != "Destination account" {
+		t.Fatalf("destination accounts = %v, err = %v", accounts, err)
+	}
+}
+
+func TestCopyFileContents_CompetingCopiesOnlyOneCanClaimDestination(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "destination.kino")
+	type result struct {
+		content string
+		err     error
+	}
+	results := make(chan result, 2)
+	for _, content := range []string{"first ledger", "second ledger"} {
+		src := filepath.Join(dir, content+".kino")
+		if err := os.WriteFile(src, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			_, err := copyFileContents(src, dst)
+			results <- result{content, err}
+		}()
+	}
+	var winner string
+	collisions := 0
+	for range 2 {
+		res := <-results
+		if res.err == nil {
+			winner = res.content
+		} else if errors.Is(res.err, os.ErrExist) {
+			collisions++
+		} else {
+			t.Fatal(res.err)
+		}
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || collisions != 1 || string(got) != winner {
+		t.Fatalf("destination = %q, winner = %q, collisions = %d, err = %v", got, winner, collisions, err)
+	}
+}
+
+func TestCompleteMove_RestoresSourceIfDestinationChangesAfterRetirement(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.kino")
+	destination := filepath.Join(dir, "destination.kino")
+	if err := os.WriteFile(source, []byte("source ledger"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := copyFileContents(source, destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyMoveDestination(destination, copied); err != nil {
+		t.Fatal(err)
+	}
+
+	backup, err := retireMoveSource(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the original destination inode allocated so the replacement has a distinct identity.
+	if err := os.Rename(destination, filepath.Join(dir, "moved-away.kino")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(destination, []byte("another ledger"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := completeMove(source, backup, destination, copied); err == nil || restored != source {
+		t.Fatalf("expected destination replacement and restored source, got %s, %v", restored, err)
+	}
+	for path, want := range map[string]string{source: "source ledger", destination: "another ledger"} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Fatalf("%s has content %q, want %q, err = %v", filepath.Base(path), data, want, err)
+		}
 	}
 }

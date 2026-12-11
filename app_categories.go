@@ -3,6 +3,8 @@ package main
 import "kino/internal/models"
 
 func (a *App) ListCategories() ([]models.Category, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return nil, err
 	}
@@ -14,6 +16,8 @@ func (a *App) ListCategories() ([]models.Category, error) {
 }
 
 func (a *App) CreateCategory(cat models.Category) (models.Category, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return cat, err
 	}
@@ -24,6 +28,8 @@ func (a *App) CreateCategory(cat models.Category) (models.Category, error) {
 }
 
 func (a *App) UpdateCategory(cat models.Category) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -31,6 +37,8 @@ func (a *App) UpdateCategory(cat models.Category) error {
 }
 
 func (a *App) DeleteCategory(id int64) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -38,6 +46,8 @@ func (a *App) DeleteCategory(id int64) error {
 }
 
 func (a *App) GetCategoryTransactionCount(id int64) (int64, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return 0, err
 	}

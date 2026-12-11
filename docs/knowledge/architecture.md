@@ -27,7 +27,7 @@ generated:
 - **Offline-first policy:** Application data never leaves the local filesystem. `frontend/index.html` enforces a strict Content Security Policy (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'`) with no remote origins.
 - **No external font or asset requests:** Typography uses system font stacks and bundled local fonts (`frontend/src/assets/fonts/`).
 - **Wails binding hygiene:** Generated bindings live under `frontend/wailsjs/` and must not be hand-edited; `codecov.yml` excludes `frontend/wailsjs/**`.
-- **Single-writer synchronization:** `App.mu` guards `App.db` transitions across startup, open, move, and shutdown.
+- **Single-writer synchronization:** `App.mu` guards `App.db` transitions across startup, open, move, and shutdown. Database RPCs retain a shared lock while using the handle. Move and import validate that the active handle stayed the same while the native file picker was open. File switches take the exclusive lock and install the new handle only after it opens successfully.
 
 ## Verification
 

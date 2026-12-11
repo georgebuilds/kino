@@ -241,3 +241,16 @@ func TestGetNetWorthHistory_OldTransactionsExcluded(t *testing.T) {
 		}
 	}
 }
+
+func TestNetWorthHistory_EndOfMonthUsesConsecutiveMonths(t *testing.T) {
+	d := newTestDB(t)
+	points, err := d.netWorthHistory(3, mustDate(2025, 3, 31))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"2025-01", "2025-02", "2025-03"} {
+		if points[i].Month != want {
+			t.Fatalf("month %d = %q, want %q", i, points[i].Month, want)
+		}
+	}
+}

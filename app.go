@@ -108,7 +108,8 @@ func (a *App) MoveFile() (FileState, error) {
 		a.mu.RUnlock()
 		return FileState{}, fmt.Errorf("no file is open")
 	}
-	defaultName := filepath.Base(a.db.Path)
+	source := a.db
+	defaultName := filepath.Base(source.Path)
 	a.mu.RUnlock()
 
 	newPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
@@ -122,15 +123,18 @@ func (a *App) MoveFile() (FileState, error) {
 		return FileState{}, err
 	}
 
-	return a.moveFileTo(newPath)
+	return a.moveFileTo(newPath, source)
 }
 
-func (a *App) moveFileTo(newPath string) (FileState, error) {
+func (a *App) moveFileTo(newPath string, source *db.DB) (FileState, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	if a.db == nil {
 		return FileState{}, fmt.Errorf("no file is open")
+	}
+	if a.db != source {
+		return FileState{}, fmt.Errorf("the open Kino file changed while choosing a destination")
 	}
 	if filepath.Ext(newPath) != ".kino" {
 		return FileState{}, fmt.Errorf("kino: file must have .kino extension")
@@ -275,9 +279,8 @@ type CloudFolder struct {
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
+// requireDB must be called while holding a.mu.
 func (a *App) requireDB() error {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
 	if a.db == nil {
 		return fmt.Errorf("no file open — create or open a .kino file first")
 	}
@@ -286,19 +289,19 @@ func (a *App) requireDB() error {
 
 func (a *App) openPath(path string, isNew bool) (FileState, error) {
 	a.mu.Lock()
-	if a.db != nil {
-		_ = a.db.Close()
-	}
-	a.mu.Unlock()
+	defer a.mu.Unlock()
 
+	if a.db != nil && filepath.Clean(a.db.Path) == filepath.Clean(path) {
+		return FileState{Path: a.db.Path, IsOpen: true, IsNew: isNew}, nil
+	}
 	opened, err := db.Open(path)
 	if err != nil {
 		return FileState{}, err
 	}
-
-	a.mu.Lock()
+	if a.db != nil {
+		_ = a.db.Close()
+	}
 	a.db = opened
-	a.mu.Unlock()
 	_ = saveLastFilePath(path)
 
 	return FileState{Path: path, IsOpen: true, IsNew: isNew}, nil

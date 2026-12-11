@@ -44,6 +44,8 @@ type BudgetPage struct {
 // GetBudgetPage returns budget lines with actual spend for the given month,
 // plus any categories that have spending but no budget this period.
 func (a *App) GetBudgetPage(year, month int) (BudgetPage, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return BudgetPage{}, err
 	}
@@ -110,6 +112,8 @@ func (a *App) GetBudgetPage(year, month int) (BudgetPage, error) {
 
 // CreateBudget creates a new budget. StartDate defaults to today if zero.
 func (a *App) CreateBudget(b models.Budget) (models.Budget, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return b, err
 	}
@@ -124,6 +128,8 @@ func (a *App) CreateBudget(b models.Budget) (models.Budget, error) {
 
 // UpdateBudget updates an existing budget row.
 func (a *App) UpdateBudget(b models.Budget) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -132,6 +138,8 @@ func (a *App) UpdateBudget(b models.Budget) error {
 
 // DeleteBudget removes a budget by ID.
 func (a *App) DeleteBudget(id int64) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -140,6 +148,8 @@ func (a *App) DeleteBudget(id int64) error {
 
 // ListBudgets returns the raw budget rows (used by the modal to detect duplicates).
 func (a *App) ListBudgets() ([]models.Budget, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return nil, err
 	}

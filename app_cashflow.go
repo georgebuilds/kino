@@ -45,6 +45,8 @@ type CashFlow struct {
 // Links       = every (left, right) pair where the ribbon value is
 // left.value × right.value / totalIncome (proportional allocation).
 func (a *App) GetCashFlow(year, month int) (CashFlow, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return CashFlow{}, err
 	}

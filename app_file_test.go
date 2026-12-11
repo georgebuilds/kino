@@ -174,7 +174,7 @@ func TestMoveFileTo_PreservesRecentWALWrites(t *testing.T) {
 		t.Fatalf("CreateTransaction: %v", err)
 	}
 
-	state, err := a.moveFileTo(newPath)
+	state, err := a.moveFileTo(newPath, a.db)
 	if err != nil {
 		t.Fatalf("moveFileTo: %v", err)
 	}
@@ -213,5 +213,41 @@ func TestMoveFileTo_PreservesRecentWALWrites(t *testing.T) {
 	}
 	if gotReopened == nil || gotReopened.Payee != "WAL Coffee" || gotReopened.AmountCents != -4250 {
 		t.Fatalf("reopened transaction = %+v, want WAL Coffee / -4250", gotReopened)
+	}
+}
+
+func TestOpenPath_FailedSwitchKeepsCurrentDatabase(t *testing.T) {
+	a := newTestApp(t)
+	insertTestAccount(t, a, "Existing ledger")
+	if _, err := a.openPath(filepath.Join(t.TempDir(), "missing", "other.kino"), false); err == nil {
+		t.Fatal("expected inaccessible path to fail")
+	}
+	accounts, err := a.ListAccounts()
+	if err != nil || len(accounts) != 1 || accounts[0].Name != "Existing ledger" {
+		t.Fatalf("original ledger unavailable: accounts=%v, err=%v", accounts, err)
+	}
+}
+
+func TestMoveFileTo_RejectsStaleSource(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("HOME", configDir)
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	a := newTestApp(t)
+	source := a.db
+	newPath := filepath.Join(t.TempDir(), "current.kino")
+	if _, err := a.openPath(newPath, true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.shutdown(nil) })
+
+	destination := filepath.Join(t.TempDir(), "destination.kino")
+	if _, err := a.moveFileTo(destination, source); err == nil {
+		t.Fatal("expected moving a stale file selection to fail")
+	}
+	if _, err := os.Stat(destination); !os.IsNotExist(err) {
+		t.Fatalf("destination was created or could not be checked: %v", err)
+	}
+	if state := a.GetFileState(); !state.IsOpen || state.Path != newPath {
+		t.Fatalf("current ledger changed: %+v", state)
 	}
 }

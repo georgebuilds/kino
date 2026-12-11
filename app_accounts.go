@@ -3,6 +3,8 @@ package main
 import "kino/internal/models"
 
 func (a *App) ListAccounts() ([]models.Account, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return nil, err
 	}
@@ -17,6 +19,8 @@ func (a *App) ListAccounts() ([]models.Account, error) {
 }
 
 func (a *App) CreateAccount(acc models.Account) (models.Account, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return acc, err
 	}
@@ -27,6 +31,8 @@ func (a *App) CreateAccount(acc models.Account) (models.Account, error) {
 }
 
 func (a *App) UpdateAccount(acc models.Account) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -34,6 +40,8 @@ func (a *App) UpdateAccount(acc models.Account) error {
 }
 
 func (a *App) DeleteAccount(id int64) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}

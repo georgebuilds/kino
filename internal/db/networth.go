@@ -37,6 +37,10 @@ var liabilityAccountTypes = map[string]bool{
 // month's balance = next-month's balance − transactions that occurred in the
 // next month.
 func (db *DB) GetNetWorthHistory(months int) ([]NetWorthPoint, error) {
+	return db.netWorthHistory(months, time.Now().UTC())
+}
+
+func (db *DB) netWorthHistory(months int, now time.Time) ([]NetWorthPoint, error) {
 	if months <= 0 {
 		months = 12
 	}
@@ -78,9 +82,9 @@ func (db *DB) GetNetWorthHistory(months int) ([]NetWorthPoint, error) {
 	// ── 2. Generate month labels (ascending: oldest … current) ───────────────
 	type mk struct{ y, m int }
 	monthKeys := make([]mk, months)
-	now := time.Now().UTC()
+	currentMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	for i := 0; i < months; i++ {
-		t := now.AddDate(0, -(months-1-i), 0)
+		t := currentMonth.AddDate(0, -(months - 1 - i), 0)
 		monthKeys[i] = mk{t.Year(), int(t.Month())}
 	}
 

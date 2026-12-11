@@ -602,20 +602,6 @@ func TestFindFuzzyDuplicates_Empty(t *testing.T) {
 	}
 }
 
-func TestFindFuzzyDuplicates_BatchTooLarge_ReturnsError(t *testing.T) {
-	d := newTestDB(t)
-
-	ids := make([]int64, 401)
-	for i := range ids {
-		ids[i] = int64(i + 1)
-	}
-
-	_, err := d.FindFuzzyDuplicates(ids)
-	if err == nil {
-		t.Fatal("FindFuzzyDuplicates(401 ids) returned nil error, want error")
-	}
-}
-
 func TestMergeTransaction_BothOFX_KeepsKeepHash(t *testing.T) {
 	d := newTestDB(t)
 	acc := insertTestAccount(t, d, "AccMergeOFX")

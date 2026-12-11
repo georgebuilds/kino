@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -273,3 +274,42 @@ func TestResolveDuplicate_RequireDB_Error(t *testing.T) {
 	}
 }
 
+func TestBulkImport_LargeBatchStillFindsExistingDuplicate(t *testing.T) {
+	a := newTestApp(t)
+	accountID := insertTestAccount(t, a, "Checking")
+	existing := makeRow("2025-01-01", -100, accountID, "existing")
+	existing.ImportSource = "ofx"
+	if _, err := a.bulkImport(accountID, []importer.Row{existing}, nil, "ofx", "existing.ofx"); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]importer.Row, 401)
+	for i := range rows {
+		rows[i] = makeRow("2025-01-01", -int64(i+100), accountID, strconv.Itoa(i))
+	}
+	result, err := a.bulkImport(accountID, rows, nil, "csv", "statement.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Inserted != len(rows) || len(result.PossibleDupes) != 1 {
+		t.Fatalf("inserted %d, duplicate candidates %d", result.Inserted, len(result.PossibleDupes))
+	}
+}
+
+func TestBulkImport_BalanceFailureRollsBackRows(t *testing.T) {
+	a := newTestApp(t)
+	accountID := insertTestAccount(t, a, "Checking")
+	if _, err := a.db.Exec(`
+		CREATE TRIGGER fail_balance BEFORE UPDATE OF balance_cents ON accounts
+		BEGIN SELECT RAISE(ABORT, 'balance update failed'); END
+	`); err != nil {
+		t.Fatal(err)
+	}
+	rows := []importer.Row{makeRow("2025-01-01", -100, accountID, "statement")}
+	if _, err := a.bulkImport(accountID, rows, nil, "csv", "statement.csv"); err == nil {
+		t.Fatal("expected import to fail when the balance update fails")
+	}
+	page, err := a.ListTransactions(TxFilter{})
+	if err != nil || page.Total != 0 {
+		t.Fatalf("failed import left transactions: total=%d, err=%v", page.Total, err)
+	}
+}

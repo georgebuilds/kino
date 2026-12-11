@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -159,12 +160,41 @@ func (db *DB) BulkInsert(txs []models.Transaction) (inserted, dupes int, newIDs 
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	defer tx.Rollback()
 
+	inserted, dupes, newIDs, err = bulkInsert(tx, txs)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	return inserted, dupes, newIDs, tx.Commit()
+}
+
+// ImportTransactions inserts a statement, checks possible duplicates, and updates
+// the account balance in a single transaction.
+func (db *DB) ImportTransactions(accountID int64, txs []models.Transaction) (inserted, skipped int, dupes []PossibleDupe, err error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer tx.Rollback()
+
+	inserted, skipped, newIDs, err := bulkInsert(tx, txs)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if inserted > 0 {
+		dupes, err = findFuzzyDuplicates(tx, newIDs)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		if err := recalcBalance(tx, accountID); err != nil {
+			return 0, 0, nil, err
+		}
+	}
+	return inserted, skipped, dupes, tx.Commit()
+}
+
+func bulkInsert(tx *sql.Tx, txs []models.Transaction) (inserted, dupes int, newIDs []int64, err error) {
 	stmt, err := tx.Prepare(`
 		INSERT OR IGNORE INTO transactions(
 			account_id, date, amount_cents, payee, payee_normalized, notes,
@@ -207,8 +237,7 @@ func (db *DB) BulkInsert(txs []models.Transaction) (inserted, dupes int, newIDs 
 		}
 	}
 
-	err = tx.Commit()
-	return inserted, dupes, newIDs, err
+	return inserted, dupes, newIDs, nil
 }
 
 // PossibleDupe pairs a newly inserted transaction with an existing one that
@@ -223,23 +252,22 @@ type PossibleDupe struct {
 // source.  It only considers rows inserted before the current batch (id not
 // in newIDs) to avoid pairing two rows from the same import against each other.
 func (db *DB) FindFuzzyDuplicates(newIDs []int64) ([]PossibleDupe, error) {
+	return findFuzzyDuplicates(db, newIDs)
+}
+
+func findFuzzyDuplicates(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, newIDs []int64) ([]PossibleDupe, error) {
 	if len(newIDs) == 0 {
 		return nil, nil
 	}
-	if len(newIDs) > 400 {
-		return nil, fmt.Errorf("batch too large for duplicate detection (%d rows, max 400)", len(newIDs))
+	ids, err := json.Marshal(newIDs)
+	if err != nil {
+		return nil, err
 	}
 
-	// Build a placeholder list  "?,?,?…"
-	ph := make([]string, len(newIDs))
-	args := make([]any, len(newIDs))
-	for i, id := range newIDs {
-		ph[i] = "?"
-		args[i] = id
-	}
-	placeholders := strings.Join(ph, ",")
-
-	query := fmt.Sprintf(`
+	rows, err := q.Query(`
+		WITH batch(id) AS (SELECT value FROM json_each(?))
 		SELECT
 			n.id, n.account_id, n.date, n.amount_cents, n.payee, n.payee_normalized,
 			n.notes, n.category_id, n.is_transfer, n.transfer_pair_id, n.is_reconciled,
@@ -253,14 +281,10 @@ func (db *DB) FindFuzzyDuplicates(newIDs []int64) ([]PossibleDupe, error) {
 			AND o.date         = n.date
 			AND o.amount_cents = n.amount_cents
 			AND o.id           != n.id
-			AND o.id           NOT IN (%s)
-		WHERE n.id IN (%s)
+			AND o.id           NOT IN (SELECT id FROM batch)
+		WHERE n.id IN (SELECT id FROM batch)
 		ORDER BY n.id, o.id
-	`, placeholders, placeholders)
-
-	// args appears twice (once for NOT IN, once for WHERE IN)
-	fullArgs := append(args, args...)
-	rows, err := db.Query(query, fullArgs...)
+	`, string(ids))
 	if err != nil {
 		return nil, err
 	}

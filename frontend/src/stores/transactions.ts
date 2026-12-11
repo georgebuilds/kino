@@ -34,29 +34,42 @@ export const useTransactionsStore = defineStore('transactions', () => {
   // ── Actions ───────────────────────────────────────────────────────────────
 
   let seq = 0
+  let loadedFilter: Filter | undefined
 
-  async function fetch() {
+  async function fetchPage(append: boolean) {
+    const request: Filter = {
+      ...(loadedFilter && append ? loadedFilter : filter.value),
+      offset: append ? transactions.value.length : 0,
+    }
     const my = ++seq
     loading.value = true
     error.value   = null
     try {
-      const page = await ListTransactions(filter.value)
+      const page = await ListTransactions(request)
       if (my !== seq) return
-      transactions.value = page.transactions
+      transactions.value = append ? [...transactions.value, ...page.transactions] : page.transactions
       total.value        = page.total
+      loadedFilter       = request
     } catch (e: any) {
       if (my !== seq) return
+      if (!append) {
+        transactions.value = []
+        total.value = 0
+        loadedFilter = undefined
+      }
       error.value = e?.message ?? 'Failed to load transactions'
     } finally {
       if (my === seq) loading.value = false
     }
   }
 
+  function fetch() {
+    return fetchPage(false)
+  }
+
   async function fetchNextPage() {
-    filter.value.offset = transactions.value.length
-    const res = await ListTransactions(filter.value)
-    transactions.value.push(...res.transactions)
-    total.value = res.total
+    if (!loadedFilter || loading.value || transactions.value.length >= total.value) return
+    await fetchPage(true)
   }
 
   function resetFilter() {
@@ -73,22 +86,18 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   async function create(draft: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>) {
     const created = await CreateTransaction(draft as Transaction)
-    // Prepend so it appears at top of the list if in range.
-    transactions.value.unshift(created)
-    total.value++
+    await fetch()
     return created
   }
 
   async function update(t: Transaction) {
     await UpdateTransaction(t)
-    const idx = transactions.value.findIndex(x => x.id === t.id)
-    if (idx !== -1) transactions.value[idx] = t
+    await fetch()
   }
 
   async function remove(id: number) {
     await DeleteTransaction(id)
-    transactions.value = transactions.value.filter(t => t.id !== id)
-    total.value = Math.max(0, total.value - 1)
+    await fetch()
   }
 
   return {

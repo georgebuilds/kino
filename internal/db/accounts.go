@@ -105,7 +105,13 @@ func (db *DB) DeleteAccount(id int64) error {
 
 // RecalcBalance recomputes and stores an account's balance from its transactions.
 func (db *DB) RecalcBalance(accountID int64) error {
-	_, err := db.Exec(`
+	return recalcBalance(db, accountID)
+}
+
+func recalcBalance(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, accountID int64) error {
+	_, err := q.Exec(`
 		UPDATE accounts SET
 			balance_cents = (
 				SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE account_id = ?

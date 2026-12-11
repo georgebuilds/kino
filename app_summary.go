@@ -27,6 +27,8 @@ type CatTotal struct {
 
 // GetMonthSummary returns aggregated data for a given month (1-indexed).
 func (a *App) GetMonthSummary(year, month int) (MonthSummary, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return MonthSummary{}, err
 	}

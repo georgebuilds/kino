@@ -40,40 +40,44 @@ const (
 // PickAndImportCSV opens the native file picker filtered to CSV files,
 // parses the chosen file, and bulk-inserts into the given account.
 func (a *App) PickAndImportCSV(accountID int64) (ImportResult, error) {
-	if err := a.requireDB(); err != nil {
-		return ImportResult{}, err
-	}
-
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return a.pickImportFile(accountID, runtime.OpenDialogOptions{
 		Title: "Import CSV",
 		Filters: []runtime.FileFilter{
 			{DisplayName: "CSV files (*.csv)", Pattern: "*.csv"},
 		},
-	})
-	if err != nil || path == "" {
-		return ImportResult{}, err // user cancelled → no error, empty result
-	}
-
-	return a.importCSVFromPath(accountID, path)
+	}, a.importCSVFromPath)
 }
 
 // PickAndImportOFX opens the native file picker filtered to OFX/QFX files.
 func (a *App) PickAndImportOFX(accountID int64) (ImportResult, error) {
-	if err := a.requireDB(); err != nil {
-		return ImportResult{}, err
-	}
-
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return a.pickImportFile(accountID, runtime.OpenDialogOptions{
 		Title: "Import OFX / QFX",
 		Filters: []runtime.FileFilter{
 			{DisplayName: "OFX / QFX files (*.ofx, *.qfx)", Pattern: "*.ofx;*.qfx"},
 		},
-	})
+	}, a.importOFXFromPath)
+}
+
+func (a *App) pickImportFile(accountID int64, options runtime.OpenDialogOptions, importPath func(int64, string) (ImportResult, error)) (ImportResult, error) {
+	a.mu.RLock()
+	source := a.db
+	err := a.requireDB()
+	a.mu.RUnlock()
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	path, err := runtime.OpenFileDialog(a.ctx, options)
 	if err != nil || path == "" {
 		return ImportResult{}, err
 	}
 
-	return a.importOFXFromPath(accountID, path)
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.db != source {
+		return ImportResult{}, fmt.Errorf("the open Kino file changed while choosing a statement")
+	}
+	return importPath(accountID, path)
 }
 
 // ── Internal import helpers ───────────────────────────────────────────────────
@@ -136,26 +140,9 @@ func (a *App) bulkImport(accountID int64, rows []importer.Row, warnings []string
 		})
 	}
 
-	inserted, skipped, newIDs, err := a.db.BulkInsert(txs)
+	inserted, skipped, dupes, err := a.db.ImportTransactions(accountID, txs)
 	if err != nil {
 		return ImportResult{}, fmt.Errorf("import: %w", err)
-	}
-
-	// Recalculate account balance after insert
-	if inserted > 0 {
-		_ = a.db.RecalcBalance(accountID)
-	}
-
-	// Fuzzy duplicate check
-	dupes, err := a.db.FindFuzzyDuplicates(newIDs)
-	if err != nil {
-		return ImportResult{
-			Inserted: inserted,
-			Skipped:  skipped,
-			Warnings: warnings,
-			FileName: fileName,
-			Source:   source,
-		}, fmt.Errorf("find fuzzy duplicates: %w", err)
 	}
 
 	return ImportResult{
@@ -177,6 +164,8 @@ func (a *App) bulkImport(accountID int64, rows []importer.Row, warnings []string
 //   - merge: keep the existing row, adopt the new row's hash (so future imports
 //     skip it), preserve the best category/notes, delete the new row
 func (a *App) ResolveDuplicate(action string, keepID, deleteID int64) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}

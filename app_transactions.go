@@ -15,6 +15,8 @@ type TxFilter = db.TxFilter
 type TxPage = db.TxPage
 
 func (a *App) ListTransactions(filter TxFilter) (TxPage, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return TxPage{}, err
 	}
@@ -22,6 +24,8 @@ func (a *App) ListTransactions(filter TxFilter) (TxPage, error) {
 }
 
 func (a *App) GetTransaction(id int64) (*models.Transaction, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return nil, err
 	}
@@ -29,6 +33,8 @@ func (a *App) GetTransaction(id int64) (*models.Transaction, error) {
 }
 
 func (a *App) CreateTransaction(t models.Transaction) (models.Transaction, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return t, err
 	}
@@ -43,6 +49,8 @@ func (a *App) CreateTransaction(t models.Transaction) (models.Transaction, error
 }
 
 func (a *App) UpdateTransaction(t models.Transaction) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}
@@ -68,6 +76,8 @@ func (a *App) UpdateTransaction(t models.Transaction) error {
 }
 
 func (a *App) DeleteTransaction(id int64) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if err := a.requireDB(); err != nil {
 		return err
 	}

@@ -27,7 +27,11 @@ All user financial records live in a single `.kino` SQLite file managed by `inte
 - **Integer cents everywhere:** Every monetary column (`balance_cents`, `amount_cents`, `target_cents`, `current_cents`) is stored and calculated in `int64` cents. Floating-point money math is prohibited.
 - **Versioned migrations:** `kino_meta` tracks `schema_version`. Migrations run inside transactions and are idempotent (`CREATE TABLE IF NOT EXISTS` plus `INSERT OR IGNORE` for the 12 seeded system categories).
 - **Referential integrity:** `transactions.account_id` cascades on account deletion (`ON DELETE CASCADE`); `budgets.category_id` cascades on category deletion; `transactions.category_id` and `transactions.transfer_pair_id` use `ON DELETE SET NULL`. `DeleteCategory` explicitly reassigns transactions to system category `12` (`Uncategorized`) atomically before deleting non-system categories.
-- **Import deduplication:** Partial unique index `idx_transactions_import_hash` (`WHERE import_hash != ''`) makes bulk imports idempotent, complemented by `FindFuzzyDuplicates` and `MergeTransaction` (preferring OFX hashes over CSV hashes).
+- **Import deduplication:** Partial unique index `idx_transactions_import_hash` (`WHERE import_hash != ''`) makes bulk imports idempotent, complemented by fuzzy duplicate review and `MergeTransaction` (preferring OFX hashes over CSV hashes). Statement insertion, fuzzy matching, and the account balance update share one transaction. Fuzzy matching supplies the batch IDs as a JSON array and excludes those rows from the existing candidates.
+
+## Net Worth History
+
+Monthly snapshots walk backward from current balances by subtracting each month’s transaction totals. Calendar stepping starts on the first of the current month to keep month labels and deltas in order.
 
 ## Calendar-Period and Rollover Budget Math
 

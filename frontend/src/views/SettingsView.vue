@@ -110,6 +110,9 @@
             Move
           </button>
         </div>
+        <div v-if="fileMoveError" class="update-banner update-banner--error" role="alert">
+          <p class="text-body-sm">{{ fileMoveError }}</p>
+        </div>
         <div v-if="cloudFolders.length" class="settings__cloud-tip">
           <Cloud :size="14" style="flex-shrink:0;" />
           <p class="text-body-sm">
@@ -380,7 +383,8 @@ async function applyUpdate() {
 }
 
 // ── Data file ─────────────────────────────────────────────────────────────────
-const filePath    = ref('')
+const filePath      = ref('')
+const fileMoveError = ref('')
 const cloudFolders = ref<{ name: string; path: string }[]>([])
 
 onMounted(async () => {
@@ -399,11 +403,14 @@ onMounted(async () => {
 })
 
 async function onMove() {
+  fileMoveError.value = ''
   try {
     const state = await MoveFile()
     if (state?.path) filePath.value = state.path
-  } catch (e: any) {
-    console.error('Failed to move file:', e?.message ?? e)
+  } catch (error) {
+    fileMoveError.value = error instanceof Error ? error.message
+      : typeof error === 'string' ? error
+      : 'Failed to move the Kino file.'
   }
 }
 

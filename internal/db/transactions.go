@@ -241,16 +241,15 @@ func bulkInsert(tx *sql.Tx, txs []models.Transaction) (inserted, dupes int, newI
 }
 
 // PossibleDupe pairs a newly inserted transaction with an existing one that
-// has the same account / date / amount but a different import source.
+// has the same account / date / amount and came from the other statement format.
 type PossibleDupe struct {
 	NewTx      models.Transaction `json:"newTx"`
 	ExistingTx models.Transaction `json:"existingTx"`
 }
 
 // FindFuzzyDuplicates scans the newly inserted IDs for transactions that
-// share (account_id, date, amount_cents) with an older row from a different
-// source.  It only considers rows inserted before the current batch (id not
-// in newIDs) to avoid pairing two rows from the same import against each other.
+// share (account_id, date, amount_cents) with an older row from the other
+// statement format (CSV versus OFX/QFX). It excludes all rows in newIDs.
 func (db *DB) FindFuzzyDuplicates(newIDs []int64) ([]PossibleDupe, error) {
 	return findFuzzyDuplicates(db, newIDs)
 }
@@ -280,9 +279,11 @@ func findFuzzyDuplicates(q interface {
 			ON  o.account_id   = n.account_id
 			AND o.date         = n.date
 			AND o.amount_cents = n.amount_cents
-			AND o.id           != n.id
+			AND o.import_source IN ('csv', 'ofx')
+			AND o.import_source <> n.import_source
 			AND o.id           NOT IN (SELECT id FROM batch)
 		WHERE n.id IN (SELECT id FROM batch)
+		  AND n.import_source IN ('csv', 'ofx')
 		ORDER BY n.id, o.id
 	`, string(ids))
 	if err != nil {
@@ -345,9 +346,8 @@ func findFuzzyDuplicates(q interface {
 	return out, rows.Err()
 }
 
-// MergeTransaction keeps keepID, copies deleteID's import_hash onto it (so
-// future imports with that hash are also silently skipped), then deletes
-// deleteID.  Category and notes from deleteID are preserved if keepID lacks them.
+// MergeTransaction keeps keepID and removes deleteID. It preserves the winning
+// import hash and its source for future imports, and fills missing notes and category.
 func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 	if keepID == deleteID {
 		return fmt.Errorf("cannot merge a transaction with itself")
@@ -379,8 +379,6 @@ func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 		return fmt.Errorf("delete row: %w", err)
 	}
 
-	// Merge: adopt the delete row's hash so future imports skip it.
-	// Also adopt category/notes from delete row if keep row is missing them.
 	newCatID := keepCatID
 	if !newCatID.Valid && deleteCatID.Valid {
 		newCatID = deleteCatID
@@ -393,11 +391,9 @@ func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 	// The OFX hash should win: it's bank-stable and will be used in future syncs.
 	// If neither is OFX (e.g. two CSV imports), keep the existing hash.
 
-	winningHash := keepHash
-	if deleteSource == "ofx" && keepSource != "ofx" {
-		winningHash = deleteHash
-	} else if keepHash == "" && deleteHash != "" {
-		winningHash = deleteHash
+	winningHash, winningSource := keepHash, keepSource
+	if (deleteSource == "ofx" && keepSource != "ofx") || (keepHash == "" && deleteHash != "") {
+		winningHash, winningSource = deleteHash, deleteSource
 	}
 
 	// Delete first so the partial UNIQUE(import_hash) index doesn't trip when
@@ -409,11 +405,12 @@ func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 	if _, err = tx.Exec(`
 		UPDATE transactions SET
 			import_hash = ?,
+			import_source = ?,
 			category_id = ?,
 			notes       = ?,
 			updated_at  = strftime('%Y-%m-%dT%H:%M:%fZ','now')
 		WHERE id = ?
-	`, winningHash, newCatID, newNotes, keepID); err != nil {
+	`, winningHash, winningSource, newCatID, newNotes, keepID); err != nil {
 		return err
 	}
 

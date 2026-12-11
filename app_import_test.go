@@ -313,3 +313,87 @@ func TestBulkImport_BalanceFailureRollsBackRows(t *testing.T) {
 		t.Fatalf("failed import left transactions: total=%d, err=%v", page.Total, err)
 	}
 }
+
+func TestBulkImport_OnlyReviewsDifferentFormatsAndStillSkipsExactMatches(t *testing.T) {
+	a := newTestApp(t)
+	accountID := insertTestAccount(t, a, "Checking")
+	const date = "2025-05-10"
+	const amount = -500
+
+	lookalike := makeRow(date, amount, accountID, "same format")
+	older := makeRow(date, amount, accountID, "different format")
+	older.ImportSource = "ofx"
+	manual := models.Transaction{
+		AccountID: accountID, Date: mustDate(2025, 5, 10), AmountCents: amount,
+		Payee: "Manual entry", ImportSource: "manual",
+	}
+	if _, err := a.CreateTransaction(manual); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []importer.Row{older, lookalike} {
+		if _, err := a.bulkImport(accountID, []importer.Row{row}, nil, row.ImportSource, "previous"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	row := makeRow(date, amount, accountID, "new statement row")
+	result, err := a.bulkImport(accountID, []importer.Row{row, lookalike}, nil, "csv", "statement.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Inserted != 1 || result.Skipped != 1 || len(result.PossibleDupes) != 1 {
+		t.Fatalf("inserted = %d, skipped = %d, fuzzy matches = %d", result.Inserted, result.Skipped, len(result.PossibleDupes))
+	}
+	if candidate := result.PossibleDupes[0]; candidate.NewTx.ImportHash != row.ImportHash || candidate.ExistingTx.ImportHash != older.ImportHash {
+		t.Fatalf("unexpected fuzzy match: %+v", candidate)
+	}
+}
+
+func TestBulkImport_MergeKeepsTheFormatOfTheWinningHash(t *testing.T) {
+	for _, firstFormat := range []string{"csv", "ofx"} {
+		t.Run(firstFormat+" first", func(t *testing.T) {
+			a := newTestApp(t)
+			accountID := insertTestAccount(t, a, "Checking")
+			csvRow := makeRow("2025-05-10", -500, accountID, "original CSV")
+			ofxRow := csvRow
+			ofxRow.ImportSource = "ofx"
+			ofxRow.ImportHash = importer.HashOFX("account", "original")
+			first, second := csvRow, ofxRow
+			if firstFormat == "ofx" {
+				first, second = second, first
+			}
+
+			if _, err := a.bulkImport(accountID, []importer.Row{first}, nil, first.ImportSource, "first"); err != nil {
+				t.Fatal(err)
+			}
+			imported, err := a.bulkImport(accountID, []importer.Row{second}, nil, second.ImportSource, "second")
+			if err != nil || len(imported.PossibleDupes) != 1 {
+				t.Fatalf("imported = %+v, err = %v", imported, err)
+			}
+			pair := imported.PossibleDupes[0]
+			if err := a.ResolveDuplicate("merge", pair.ExistingTx.ID, pair.NewTx.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			merged, err := a.GetTransaction(pair.ExistingTx.ID)
+			if err != nil || merged == nil || merged.ImportHash != ofxRow.ImportHash || merged.ImportSource != "ofx" {
+				t.Fatalf("merged = %+v, err = %v", merged, err)
+			}
+			exact, err := a.bulkImport(accountID, []importer.Row{ofxRow}, nil, "ofx", "exact.ofx")
+			if err != nil || exact.Inserted != 0 || exact.Skipped != 1 {
+				t.Fatalf("exact reimport = %+v, err = %v", exact, err)
+			}
+			newOFX := ofxRow
+			newOFX.ImportHash = importer.HashOFX("account", "lookalike")
+			sameFormat, err := a.bulkImport(accountID, []importer.Row{newOFX}, nil, "ofx", "lookalike.ofx")
+			if err != nil || len(sameFormat.PossibleDupes) != 0 {
+				t.Fatalf("same format reimport = %+v, err = %v", sameFormat, err)
+			}
+			anotherCSV := makeRow("2025-05-10", -500, accountID, "new CSV")
+			crossFormat, err := a.bulkImport(accountID, []importer.Row{anotherCSV}, nil, "csv", "lookalike.csv")
+			if err != nil || len(crossFormat.PossibleDupes) != 2 || crossFormat.PossibleDupes[0].ExistingTx.ID != merged.ID {
+				t.Fatalf("cross-format import = %+v, err = %v", crossFormat, err)
+			}
+		})
+	}
+}

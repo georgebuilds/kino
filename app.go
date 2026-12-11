@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 
 	selfupdate "github.com/creativeprojects/go-selfupdate"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -126,7 +125,7 @@ func (a *App) MoveFile() (FileState, error) {
 	return a.moveFileTo(newPath, source)
 }
 
-func (a *App) moveFileTo(newPath string, source *db.DB) (FileState, error) {
+func (a *App) moveFileTo(newPath string, source *db.DB) (_ FileState, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -140,45 +139,55 @@ func (a *App) moveFileTo(newPath string, source *db.DB) (FileState, error) {
 		return FileState{}, fmt.Errorf("kino: file must have .kino extension")
 	}
 
-	oldPath := a.db.Path
-	if filepath.Clean(oldPath) == filepath.Clean(newPath) {
-		return FileState{Path: oldPath, IsOpen: true}, nil
-	}
+	oldPath := source.Path
+	reopenPath := oldPath
 
-	// Flush all pending WAL frames into the main database file before closing
-	// and renaming so no committed writes are left behind in a sidecar -wal file.
-	if err := a.db.Checkpoint(); err != nil {
+	// Flush the WAL before copying the main database file.
+	if err := source.Checkpoint(); err != nil {
 		return FileState{}, fmt.Errorf("move failed: %w", err)
 	}
-	if err := a.db.Close(); err != nil {
-		if reopened, rerr := db.Open(oldPath); rerr == nil {
+	a.db = nil
+	defer func() {
+		if a.db == nil {
+			reopened, reopenErr := db.Open(reopenPath)
 			a.db = reopened
+			if reopenErr != nil {
+				err = errors.Join(err, fmt.Errorf("reopening original file: %w", reopenErr))
+			} else if reopenPath != oldPath {
+				_ = saveLastFilePath(reopenPath)
+			}
 		}
+	}()
+	if err := source.Close(); err != nil {
 		return FileState{}, fmt.Errorf("move failed: close database: %w", err)
 	}
-	a.db = nil
 
-	if err := os.Rename(oldPath, newPath); err != nil {
-		if isCrossDeviceErr(err) {
-			if cerr := copyFileContents(oldPath, newPath); cerr != nil {
-				if reopened, rerr := db.Open(oldPath); rerr == nil {
-					a.db = reopened
-				}
-				return FileState{}, fmt.Errorf("move failed: %w", cerr)
-			}
-			if rerr := os.Remove(oldPath); rerr != nil && a.ctx != nil {
-				runtime.LogWarningf(a.ctx, "move: copied to %s but failed to remove %s: %v", newPath, oldPath, rerr)
-			}
-		} else {
-			if reopened, rerr := db.Open(oldPath); rerr == nil {
-				a.db = reopened
-			}
-			return FileState{}, fmt.Errorf("move failed: %w", err)
-		}
+	copied, err := copyFileContents(oldPath, newPath)
+	if errors.Is(err, os.ErrExist) {
+		return FileState{}, errors.New("A file already exists at that location. Choose a different filename.")
+	} else if err != nil {
+		return FileState{}, fmt.Errorf("move failed: %w", err)
 	}
 
+	if err := verifyMoveDestination(newPath, copied); err != nil {
+		return FileState{}, err
+	}
 	opened, err := db.Open(newPath)
 	if err != nil {
+		return FileState{}, fmt.Errorf("copied the ledger but could not open it at the destination: %w", err)
+	}
+	if err := verifyMoveDestination(newPath, copied); err != nil {
+		_ = opened.Close()
+		return FileState{}, err
+	}
+	backup, err := retireMoveSource(oldPath)
+	if err != nil {
+		_ = opened.Close()
+		return FileState{}, fmt.Errorf("could not move the original ledger after copying it: %w", err)
+	}
+	reopenPath, err = completeMove(oldPath, backup, newPath, copied)
+	if err != nil {
+		_ = opened.Close()
 		return FileState{}, err
 	}
 	a.db = opened
@@ -187,44 +196,72 @@ func (a *App) moveFileTo(newPath string, source *db.DB) (FileState, error) {
 	return FileState{Path: newPath, IsOpen: true}, nil
 }
 
-func isCrossDeviceErr(err error) bool {
-	if errors.Is(err, syscall.EXDEV) {
-		return true
+// retireMoveSource hides the original without discarding its recovery copy.
+func retireMoveSource(path string) (string, error) {
+	dir, err := os.MkdirTemp(filepath.Dir(path), ".kino-move-source-*")
+	if err != nil {
+		return "", err
 	}
-	var linkErr *os.LinkError
-	if errors.As(err, &linkErr) && errors.Is(linkErr.Err, syscall.EXDEV) {
-		return true
+	backup := filepath.Join(dir, filepath.Base(path))
+	if err := os.Rename(path, backup); err != nil {
+		_ = os.Remove(dir)
+		return "", err
 	}
-	return false
+	return backup, nil
 }
 
-func copyFileContents(src, dst string) error {
+func completeMove(original, backup, destination string, copied os.FileInfo) (string, error) {
+	err := verifyMoveDestination(destination, copied)
+	if err != nil {
+		if restoreErr := publishFileNoReplace(backup, original); restoreErr != nil {
+			return backup, errors.Join(err, fmt.Errorf("could not restore the original filename: %w; original ledger kept at %s", restoreErr, backup))
+		}
+	}
+	_ = os.Remove(backup)
+	_ = os.Remove(filepath.Dir(backup))
+	return original, err
+}
+
+func verifyMoveDestination(path string, copied os.FileInfo) error {
+	current, err := os.Lstat(path)
+	if err != nil || !os.SameFile(copied, current) {
+		return errors.New("The destination changed during the move. Choose a different filename.")
+	}
+	return nil
+}
+
+func copyFileContents(src, dst string) (os.FileInfo, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	// Stage next to the destination so publication stays on its filesystem.
+	out, err := os.CreateTemp(filepath.Dir(dst), ".kino-move-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer os.Remove(out.Name())
+	defer out.Close()
 
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		_ = os.Remove(dst)
-		return err
+		return nil, err
 	}
 	if err := out.Sync(); err != nil {
-		out.Close()
-		_ = os.Remove(dst)
-		return err
+		return nil, err
+	}
+	copied, err := out.Stat()
+	if err != nil {
+		return nil, err
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(dst)
-		return err
+		return nil, err
 	}
-	return nil
+	if err := publishFileNoReplace(out.Name(), dst); err != nil {
+		return nil, err
+	}
+	return copied, nil
 }
 
 // CloudFolderSuggestions returns paths to common cloud-synced folders that

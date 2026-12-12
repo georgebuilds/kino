@@ -82,6 +82,17 @@ func TestSaveAndLoadLastFilePath(t *testing.T) {
 	}
 }
 
+func TestCloudFolderSuggestions_NoFoldersReturnsEmptySlice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	got := NewApp().CloudFolderSuggestions()
+	if got == nil || len(got) != 0 {
+		t.Fatalf("CloudFolderSuggestions() = %#v, want an empty non-nil slice", got)
+	}
+}
+
 func TestOpenPath_NewFile_ReturnsOpenState(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // keep saveLastFilePath side-effect isolated
 	a := &App{}

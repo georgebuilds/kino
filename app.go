@@ -265,7 +265,8 @@ func copyFileContents(src, dst string) (os.FileInfo, error) {
 }
 
 // CloudFolderSuggestions returns paths to common cloud-synced folders that
-// exist on this machine, so the UI can recommend them.
+// exist on this machine, so the UI can recommend them. Return an empty slice
+// when no folders match so the Wails binding receives [] instead of null.
 func (a *App) CloudFolderSuggestions() []CloudFolder {
 	home, _ := os.UserHomeDir()
 
@@ -279,7 +280,7 @@ func (a *App) CloudFolderSuggestions() []CloudFolder {
 		{Name: "OneDrive", Path: filepath.Join(home, "OneDrive - Personal")},
 	}
 
-	var found []CloudFolder
+	found := []CloudFolder{}
 	seen := map[string]bool{}
 
 	// Proton Drive mounts via macOS File Provider at ~/Library/CloudStorage/ProtonDrive-<email>

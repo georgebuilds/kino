@@ -2,6 +2,7 @@
 
 ## 2026-12-13
 
+- Documented [README-only CI and the full coverage path](release-and-updates.md).
 - Updated the [project site download policy](release-and-updates.md) to feature a verified tag with platform archives, checksum sidecars, and a link to the latest release.
 
 ## 2026-12-07

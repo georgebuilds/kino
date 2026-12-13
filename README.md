@@ -98,3 +98,5 @@ knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
 - The frontend calls Go methods directly via generated Wails RPC bindings (`frontend/wailsjs/`)
 
 Further technical documentation lives in the OKF v0.3 knowledge bundle at [docs/knowledge/index.md](docs/knowledge/index.md).
+
+[Repository knowledge index](docs/knowledge/index.md).

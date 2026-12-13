@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-13
+
+- Updated the [project site download policy](release-and-updates.md) to feature a verified tag with platform archives, checksum sidecars, and a link to the latest release.
+
 ## 2026-12-07
 
 - Fixed `.github/workflows/release.yml` for retired `macos-14` runners and optional Apple code signing: upgraded `build_mac` to `macos-15`, added a `sign_mac` workflow dispatch input (default `true`) with automatic fallback to ad-hoc signing (`codesign --force --deep --sign -`) and `mac_signed` output driving release notes (`xattr -cr` guidance when ad-hoc signed), added an empty-release artifact guard in `release`, and updated `docs/knowledge/release-and-updates.md`.

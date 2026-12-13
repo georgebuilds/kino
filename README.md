@@ -8,13 +8,15 @@ A local-first personal finance desktop app built with Go, Vue 3, and Wails v2.
 
 Prebuilt binaries are published on [GitHub Releases](https://github.com/georgebuilds/kino/releases/latest) with SHA-256 checksums beside every asset:
 
-- **macOS (Apple Silicon, arm64):** Download `kino-<version>-darwin-arm64.zip`, unzip, and drag `kino.app` into `/Applications`. Signed and notarized.
+- **macOS (Apple Silicon, arm64):** Download `kino-<version>-darwin-arm64.zip`, unzip, and drag `kino.app` into `/Applications`. The [v0.2.8 build](https://github.com/georgebuilds/kino/releases/tag/v0.2.8) is ad-hoc signed. Before first launch, run `xattr -cr /Applications/kino.app`.
 - **Linux (x86_64):** Download `kino-<version>-linux-amd64.tar.gz`, extract, and run `./kino`. Requires `libgtk-3` and `libwebkit2gtk-4.1` (Ubuntu 24.04 / Debian 13+).
-- **Windows (x64):** Download `kino-<version>-windows-amd64.zip`, unzip, and run `kino.exe`. Requires WebView2 (preinstalled on Windows 11).
+- **Windows (x64):** Download `kino-<version>-windows-amd64.zip`, unzip, and run `kino.exe`. Requires WebView2. SmartScreen may warn about the unsigned executable.
 
 You can also browse [all releases](https://github.com/georgebuilds/kino/releases).
 
 ## Features
+
+On first launch, create a new file or open an existing one. [View the Kino setup screen](docs/screenshots/first-launch.png).
 
 - **Multi-account tracking** for checking, savings, credit cards, investments, loans, crypto, and cash accounts
 - **Transaction management** to create, edit, categorize, reconcile, search, filter, and link transfer pairs

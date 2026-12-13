@@ -100,3 +100,5 @@ knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
 Further technical documentation lives in the OKF v0.3 knowledge bundle at [docs/knowledge/index.md](docs/knowledge/index.md).
 
 [Repository knowledge index](docs/knowledge/index.md).
+
+[Missing target](docs/fixture-target-does-not-exist.md).

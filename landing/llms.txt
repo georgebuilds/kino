@@ -16,6 +16,14 @@ Kino lets users track accounts, transactions, hierarchical categories, budgets, 
 - Net worth: 12-month and 24-month historical balance snapshots
 - Verified updates: optional GitHub Releases update checks with SHA-256 checksum verification (all platforms) and `codesign --verify --deep --strict` verification on macOS
 
+## Desktop downloads
+
+The [project site](https://georgebuilds.github.io/kino/) links to all three [v0.2.8 archives and SHA-256 sidecars](https://github.com/georgebuilds/kino/releases/tag/v0.2.8). For newer versions, follow the latest release link below.
+
+- macOS (Apple Silicon): unzip, move `kino.app` to Applications, then run `xattr -cr /Applications/kino.app` before launching the ad-hoc signed v0.2.8 build.
+- Linux (x86-64): extract the tarball and run `./kino`. Requires GTK 3 and WebKitGTK 4.1.
+- Windows (x64): unzip and run `kino.exe`. Requires WebView2. SmartScreen may warn about the unsigned app.
+
 ## Architecture
 
 - Desktop shell: Wails v2 (`github.com/wailsapp/wails/v2`)

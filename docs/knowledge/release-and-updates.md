@@ -34,6 +34,7 @@ generated:
 ## Static Landing Site and CI Hygiene
 
 - **GitHub Pages isolation:** Static landing assets (`landing/index.html`, `landing/llms.txt`, mascot/OG images, favicon) live in `landing/` and deploy via `.github/workflows/pages.yml`, keeping internal repository docs under `docs/knowledge/` separate from public Pages artifacts.
+- **Landing downloads:** The site names the reviewed release and links directly to its three archives, SHA-256 sidecars, and tagged notes. It also links to the latest release. When updating the featured tag, verify anonymous downloads against the sidecars and align platform instructions in the README and `llms.txt`.
 - **CI gates (`.github/workflows/ci.yml`):** Every PR runs Go vet/build/race-tests with backend Codecov upload, frontend Vitest coverage + `vue-tsc` + `vite build` with frontend Codecov upload, and strict OKF v0.3 validation (`knp --root docs/knowledge validate --strict --check-links-from AGENTS.md`).
 - **Dependabot (`.github/dependabot.yml`):** Weekly grouped updates for `gomod`, `github-actions`, and `/frontend` `npm` (restricted to minor/patch updates with `typescript` major bumps ignored to avoid breaking `vue-tsc`).
 

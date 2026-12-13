@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [test/ci-readme-165-base]
   pull_request:
-    branches: [main]
+    branches: [test/ci-readme-165-base]
   workflow_dispatch:
 
 permissions:

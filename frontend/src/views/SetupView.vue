@@ -67,6 +67,7 @@ import { useRouter } from 'vue-router'
 import { FilePlus, FolderOpen, Cloud, Check } from 'lucide-vue-next'
 import { CreateFile, OpenFile, CloudFolderSuggestions } from '../../wailsjs/go/main/App'
 import KinoMark from '../components/ui/KinoMark.vue'
+import { formatErrorMessage } from '../utils/modal'
 
 const router = useRouter()
 const cloudFolders = ref<{ name: string; path: string }[]>([])
@@ -88,20 +89,24 @@ async function onCreate() {
   error.value = ''
   try {
     // TODO: pass selectedFolder.value once CreateFile() backend accepts a path parameter
-    await CreateFile()
-    router.push('/')
-  } catch (e: any) {
-    error.value = e?.message ?? 'Could not create file.'
+    const state = await CreateFile()
+    if (state?.isOpen) {
+      router.push('/')
+    }
+  } catch (e: unknown) {
+    error.value = formatErrorMessage(e, 'Could not create file.')
   }
 }
 
 async function onOpen() {
   error.value = ''
   try {
-    await OpenFile()
-    router.push('/')
-  } catch (e: any) {
-    error.value = e?.message ?? 'Could not open file.'
+    const state = await OpenFile()
+    if (state?.isOpen) {
+      router.push('/')
+    }
+  } catch (e: unknown) {
+    error.value = formatErrorMessage(e, 'Could not open file.')
   }
 }
 </script>

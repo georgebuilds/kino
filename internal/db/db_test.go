@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -164,5 +165,93 @@ func TestOpen_PathWithSpecialURICharacters(t *testing.T) {
 	}
 	if _, err := os.Stat(p); err != nil {
 		t.Fatalf("expected DB file at exact path %q: %v", p, err)
+	}
+}
+
+func TestMigrateV1ToV2_BackfillsOpeningBalanceCents(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "legacy-v1.kino")
+
+	// Seed a real v1 database (without opening_balance_cents on accounts).
+	raw, err := sql.Open("sqlite", sqliteDSN(p))
+	if err != nil {
+		t.Fatalf("sql.Open v1: %v", err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE kino_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create kino_meta: %v", err)
+	}
+	if _, err := raw.Exec(schemav1); err != nil {
+		t.Fatalf("exec schemav1: %v", err)
+	}
+	if _, err := raw.Exec(`INSERT INTO kino_meta(key, value) VALUES('schema_version', '1')`); err != nil {
+		t.Fatalf("set schema_version=1: %v", err)
+	}
+
+	// 1) Zero-tx account with $500 opening balance.
+	// 2) Account with $450 balance and -$50 tx -> opening balance $500.
+	// 3) Account with -$50 balance and -$50 tx -> opening balance $0.
+	// 4) Credit card with -$120 balance and -$20 tx -> opening balance -$100.
+	if _, err := raw.Exec(`
+		INSERT INTO accounts(id, name, type, balance_cents, currency) VALUES
+			(1, 'Untouched', 'checking',    50000, 'USD'),
+			(2, 'Active',    'checking',    45000, 'USD'),
+			(3, 'ZeroOpen',  'checking',    -5000, 'USD'),
+			(4, 'Card',      'credit_card', -12000, 'USD');
+		INSERT INTO transactions(account_id, date, amount_cents, payee) VALUES
+			(2, '2026-01-10', -5000, 'Groceries'),
+			(3, '2026-01-11', -5000, 'Coffee'),
+			(4, '2026-01-12', -2000, 'Streaming');
+	`); err != nil {
+		t.Fatalf("seed v1 rows: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close v1: %v", err)
+	}
+
+	// Open with db.Open -> runs migration v2.
+	d, err := Open(p)
+	if err != nil {
+		t.Fatalf("Open(v1 -> v2): %v", err)
+	}
+
+	var ver int
+	if err := d.QueryRow(`SELECT value FROM kino_meta WHERE key = 'schema_version'`).Scan(&ver); err != nil {
+		t.Fatalf("read schema_version: %v", err)
+	}
+	if ver != 2 {
+		t.Fatalf("schema_version = %d, want 2", ver)
+	}
+
+	want := map[int64]struct{ open, bal int64 }{
+		1: {50000, 50000},
+		2: {50000, 45000},
+		3: {0, -5000},
+		4: {-10000, -12000},
+	}
+	for id, exp := range want {
+		if err := d.RecalcBalance(id); err != nil {
+			t.Fatalf("RecalcBalance(%d): %v", id, err)
+		}
+		acc, err := d.GetAccount(id)
+		if err != nil || acc == nil {
+			t.Fatalf("GetAccount(%d): %v, %+v", id, err, acc)
+		}
+		if acc.OpeningBalanceCents != exp.open || acc.BalanceCents != exp.bal {
+			t.Errorf("account %d: opening=%d balance=%d, want opening=%d balance=%d",
+				id, acc.OpeningBalanceCents, acc.BalanceCents, exp.open, exp.bal)
+		}
+	}
+	if err := d.Close(); err != nil {
+		t.Fatalf("close migrated db: %v", err)
+	}
+
+	// Re-opening a v2 database must be idempotent.
+	d2, err := Open(p)
+	if err != nil {
+		t.Fatalf("reopen v2: %v", err)
+	}
+	defer d2.Close()
+	acc1, err := d2.GetAccount(1)
+	if err != nil || acc1 == nil || acc1.OpeningBalanceCents != 50000 || acc1.BalanceCents != 50000 {
+		t.Fatalf("reopen account 1 = %+v, err=%v", acc1, err)
 	}
 }

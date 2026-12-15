@@ -175,26 +175,10 @@ func (a *App) ResolveDuplicate(action string, keepID, deleteID int64) error {
 		return nil
 
 	case DupeDeleteNew:
-		// Fetch the deleted row's account BEFORE deleting it.
-		deletedTx, _ := a.db.GetTransaction(deleteID)
-		if err := a.db.DeleteTransaction(deleteID); err != nil {
-			return err
-		}
-		if deletedTx != nil {
-			_ = a.db.RecalcBalance(deletedTx.AccountID)
-		}
-		return nil
+		return a.db.DeleteTransactionAndRecalc(deleteID)
 
 	case DupeMerge:
-		if err := a.db.MergeTransaction(keepID, deleteID); err != nil {
-			return err
-		}
-		if tx, err := a.db.GetTransaction(keepID); err == nil && tx != nil {
-			if err := a.db.RecalcBalance(tx.AccountID); err != nil {
-				return err
-			}
-		}
-		return nil
+		return a.db.MergeTransaction(keepID, deleteID)
 
 	default:
 		return fmt.Errorf("unknown action %q (want: keep_both, delete_new, merge)", action)

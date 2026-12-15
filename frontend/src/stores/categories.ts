@@ -51,21 +51,26 @@ export const useCategoriesStore = defineStore('categories', () => {
     for (const cat of categories.value) {
       const node = nodeById.get(cat.id)!
       if (cat.parentId == null) {
-        node.depth = 0
         roots.push(node)
       } else {
         const parent = nodeById.get(cat.parentId)
         if (parent) {
-          node.depth = Math.min(parent.depth + 1, MAX_DEPTH)
           parent.children.push(node)
         } else {
           // orphan — treat as root
-          node.depth = 0
           roots.push(node)
         }
       }
-      depthById.set(cat.id, node.depth)
     }
+
+    const assignDepths = (nodes: CategoryNode[], d: number) => {
+      for (const n of nodes) {
+        n.depth = Math.min(d, MAX_DEPTH)
+        depthById.set(n.cat.id, n.depth)
+        assignDepths(n.children, d + 1)
+      }
+    }
+    assignDepths(roots, 0)
 
     // Sort by sort_order then id at each level
     const sort = (nodes: CategoryNode[]) => {
@@ -91,23 +96,38 @@ export const useCategoriesStore = defineStore('categories', () => {
    */
   function eligibleParents(excludeId?: number): Category[] {
     const excluded = new Set<number>()
+    let subtreeHeight = 0
+
     if (excludeId != null) {
-      // Collect the subtree rooted at excludeId
-      const collect = (nodes: CategoryNode[], inSubtree = false) => {
+      const findNode = (nodes: CategoryNode[]): CategoryNode | null => {
         for (const n of nodes) {
-          const hit = inSubtree || n.cat.id === excludeId
-          if (hit) {
-            excluded.add(n.cat.id)
-          }
-          collect(n.children, hit)
+          if (n.cat.id === excludeId) return n
+          const hit = findNode(n.children)
+          if (hit) return hit
         }
+        return null
       }
-      collect(tree.value)
+
+      const measureAndCollect = (node: CategoryNode): number => {
+        excluded.add(node.cat.id)
+        let maxChildHeight = 0
+        for (const child of node.children) {
+          maxChildHeight = Math.max(maxChildHeight, 1 + measureAndCollect(child))
+        }
+        return maxChildHeight
+      }
+
+      const target = findNode(tree.value)
+      if (target) {
+        subtreeHeight = measureAndCollect(target)
+      } else {
+        excluded.add(excludeId)
+      }
     }
 
     return categories.value.filter(c =>
       !excluded.has(c.id) &&
-      depth(c.id) < MAX_DEPTH
+      depth(c.id) + 1 + subtreeHeight <= MAX_DEPTH
     )
   }
 

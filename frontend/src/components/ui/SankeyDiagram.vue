@@ -102,6 +102,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import {
+  computeSankeyLinks,
+  type SankeyLinkLayout as LinkLayout,
+  type SankeyNodeLayout as NodeLayout,
+} from '../../utils/sankey'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 interface SNode {
@@ -161,26 +166,6 @@ const rightX = computed(() => width.value - labelW - nodeWidth)
 
 // ── Layout computation ────────────────────────────────────────────────────────
 
-interface NodeLayout extends SNode {
-  x:      number
-  y:      number
-  height: number
-}
-
-interface LinkLayout {
-  sourceId:    string
-  targetId:    string
-  color:       string
-  targetColor: string
-  valueCents:  number
-  // source side band
-  sy0: number
-  sy1: number
-  // target side band
-  ty0: number
-  ty1: number
-}
-
 function layoutColumn(nodes: SNode[], x: number, totalValue: number, availH: number): NodeLayout[] {
   if (nodes.length === 0) return []
   const totalGaps   = nodeGap * (nodes.length - 1)
@@ -213,47 +198,8 @@ const rightLayouts = computed<NodeLayout[]>(() => {
 
 const linkLayouts = computed<LinkLayout[]>(() => {
   if (!width.value) return []
-
-  const leftByID       = new Map(leftLayouts.value.map(n  => [n.id, n]))
-  const rightByID      = new Map(rightLayouts.value.map(n => [n.id, n]))
-  const rightColorByID = new Map(props.rightNodes.map(n   => [n.id, n.color]))
-
-  // Per-node fill pointers: where the next link band starts within this node
-  const srcFill = new Map(leftLayouts.value.map(n  => [n.id, n.y]))
-  const tgtFill = new Map(rightLayouts.value.map(n => [n.id, n.y]))
-
-  const layouts: LinkLayout[] = []
-
-  for (const link of props.links) {
-    const src = leftByID.get(link.sourceId)
-    const tgt = rightByID.get(link.targetId)
-    if (!src || !tgt || link.valueCents <= 0) continue
-
-    // Band height is proportional to the link's share of each node's value,
-    // scaled by that node's rendered pixel height. The ribbon naturally
-    // "widens" or "narrows" as it flows left → right.
-    const srcH = src.valueCents > 0
-      ? (link.valueCents / src.valueCents) * src.height : 0
-    const tgtH = tgt.valueCents > 0
-      ? (link.valueCents / tgt.valueCents) * tgt.height : 0
-
-    const sy0 = srcFill.get(link.sourceId)!
-    const ty0 = tgtFill.get(link.targetId)!
-
-    srcFill.set(link.sourceId, sy0 + srcH)
-    tgtFill.set(link.targetId, ty0 + tgtH)
-
-    layouts.push({
-      sourceId:    link.sourceId,
-      targetId:    link.targetId,
-      color:       link.color,
-      targetColor: rightColorByID.get(link.targetId) ?? link.color,
-      valueCents:  link.valueCents,
-      sy0, sy1: sy0 + srcH,
-      ty0, ty1: ty0 + tgtH,
-    })
-  }
-  return layouts
+  const rightColorByID = new Map(props.rightNodes.map(n => [n.id, n.color]))
+  return computeSankeyLinks(leftLayouts.value, rightLayouts.value, props.links, rightColorByID)
 })
 
 // ── SVG path ─────────────────────────────────────────────────────────────────

@@ -5,7 +5,7 @@ tags: ["releases", "security", "selfupdate", "github-actions", "pages"]
 status: "stable"
 generated:
   by: "human:george"
-  at: "2026-12-07T00:00:00Z"
+  at: "2026-12-15T00:00:00Z"
 ---
 
 # Releases and Auto-Updates
@@ -29,7 +29,7 @@ generated:
   1. Downloads the release `.zip` archive to a temporary directory.
   2. Fetches the matching `.sha256` checksum asset (`fetchAndVerifySHA256`), validates filename agreement and 32-byte digest with constant-time comparison, and aborts before extraction on any mismatch.
   3. Extracts the archive with `extractZip`, rejecting path traversal, files over 200 MB, and any symlink entry (`f.Mode()&os.ModeSymlink != 0`).
-  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle (satisfied by both Developer ID and ad-hoc signatures) before staging with `ditto` and atomically swapping the installed `.app`.
+  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle (satisfied by both Developer ID and ad-hoc signatures) before staging with `ditto`, atomically swapping the installed `.app`, and relaunching with `open -n -a <appBundle>` prior to quitting so macOS LaunchServices starts a fresh instance.
 
 ## Static Landing Site and CI Hygiene
 

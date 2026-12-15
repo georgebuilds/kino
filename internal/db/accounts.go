@@ -13,7 +13,7 @@ func (db *DB) ListAccounts() ([]models.Account, error) {
 }
 
 func (db *DB) listAccounts(includeHidden bool) ([]models.Account, error) {
-	q := `SELECT id, name, type, institution, balance_cents, currency,
+	q := `SELECT id, name, type, institution, balance_cents, opening_balance_cents, currency,
 	             is_hidden, sort_order, last_synced_at, created_at, updated_at
 	      FROM accounts`
 	if !includeHidden {
@@ -40,7 +40,7 @@ func (db *DB) listAccounts(includeHidden bool) ([]models.Account, error) {
 
 func (db *DB) GetAccount(id int64) (*models.Account, error) {
 	row := db.QueryRow(`
-		SELECT id, name, type, institution, balance_cents, currency,
+		SELECT id, name, type, institution, balance_cents, opening_balance_cents, currency,
 		       is_hidden, sort_order, last_synced_at, created_at, updated_at
 		FROM accounts WHERE id = ?
 	`, id)
@@ -59,27 +59,58 @@ func (db *DB) CreateAccount(a *models.Account) error {
 	if a.Currency == "" {
 		a.Currency = "USD"
 	}
-	res, err := db.Exec(`
-		INSERT INTO accounts(name, type, institution, balance_cents, currency, is_hidden, sort_order)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, a.Name, a.Type, a.Institution, a.BalanceCents, a.Currency, a.IsHidden, a.SortOrder)
+	// Preserve backward compatibility for callers that populate BalanceCents
+	// without setting OpeningBalanceCents when creating a new account.
+	if a.OpeningBalanceCents == 0 && a.BalanceCents != 0 {
+		a.OpeningBalanceCents = a.BalanceCents
+	}
+
+	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("create account: %w", err)
 	}
-	a.ID, _ = res.LastInsertId()
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`
+		INSERT INTO accounts(name, type, institution, balance_cents, opening_balance_cents, currency, is_hidden, sort_order)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, a.Name, a.Type, a.Institution, a.OpeningBalanceCents, a.OpeningBalanceCents, a.Currency, a.IsHidden, a.SortOrder)
+	if err != nil {
+		return fmt.Errorf("create account: %w", err)
+	}
+	id, _ := res.LastInsertId()
+	if err := recalcBalance(tx, id); err != nil {
+		return fmt.Errorf("create account recalc: %w", err)
+	}
+	var balanceCents int64
+	if err := tx.QueryRow(`SELECT balance_cents FROM accounts WHERE id = ?`, id).Scan(&balanceCents); err != nil {
+		return fmt.Errorf("create account read balance: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("create account commit: %w", err)
+	}
+
+	a.ID = id
+	a.BalanceCents = balanceCents
 	a.CreatedAt = time.Now().UTC()
 	a.UpdatedAt = a.CreatedAt
 	return nil
 }
 
 func (db *DB) UpdateAccount(a *models.Account) error {
-	res, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`
 		UPDATE accounts SET
-			name = ?, type = ?, institution = ?, balance_cents = ?,
+			name = ?, type = ?, institution = ?, opening_balance_cents = ?,
 			currency = ?, is_hidden = ?, sort_order = ?,
 			updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
 		WHERE id = ?
-	`, a.Name, a.Type, a.Institution, a.BalanceCents,
+	`, a.Name, a.Type, a.Institution, a.OpeningBalanceCents,
 		a.Currency, a.IsHidden, a.SortOrder, a.ID)
 	if err != nil {
 		return err
@@ -88,6 +119,17 @@ func (db *DB) UpdateAccount(a *models.Account) error {
 	if n == 0 {
 		return fmt.Errorf("account not found")
 	}
+	if err := recalcBalance(tx, a.ID); err != nil {
+		return err
+	}
+	var balanceCents int64
+	if err := tx.QueryRow(`SELECT balance_cents FROM accounts WHERE id = ?`, a.ID).Scan(&balanceCents); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.BalanceCents = balanceCents
 	return nil
 }
 
@@ -103,7 +145,7 @@ func (db *DB) DeleteAccount(id int64) error {
 	return nil
 }
 
-// RecalcBalance recomputes and stores an account's balance from its transactions.
+// RecalcBalance recomputes and stores an account's balance from its opening balance and transactions.
 func (db *DB) RecalcBalance(accountID int64) error {
 	return recalcBalance(db, accountID)
 }
@@ -113,8 +155,9 @@ func recalcBalance(q interface {
 }, accountID int64) error {
 	_, err := q.Exec(`
 		UPDATE accounts SET
-			balance_cents = (
-				SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE account_id = ?
+			balance_cents = opening_balance_cents + COALESCE(
+				(SELECT SUM(amount_cents) FROM transactions WHERE account_id = ?),
+				0
 			),
 			updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
 		WHERE id = ?
@@ -128,7 +171,7 @@ func scanAccount(s scanner) (models.Account, error) {
 	var createdAt, updatedAt string
 
 	err := s.Scan(
-		&a.ID, &a.Name, &a.Type, &a.Institution, &a.BalanceCents,
+		&a.ID, &a.Name, &a.Type, &a.Institution, &a.BalanceCents, &a.OpeningBalanceCents,
 		&a.Currency, &a.IsHidden, &a.SortOrder, &lastSynced,
 		&createdAt, &updatedAt,
 	)

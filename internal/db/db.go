@@ -121,6 +121,7 @@ func (db *DB) migrate() error {
 		sql string
 	}{
 		{1, schemav1},
+		{2, schemav2},
 	}
 
 	for _, m := range migrations {
@@ -257,4 +258,14 @@ INSERT OR IGNORE INTO categories(id,name,color,icon,is_income,is_system,sort_ord
   (10, 'Investments',   '#147050', 'trending-up',   0, 1,  9),
   (11, 'Transfers',     '#5A6B60', 'arrow-left-right',0,1,10),
   (12, 'Uncategorized', '#5A6B60', 'tag',           0, 1, 99);
+`
+
+const schemav2 = `
+ALTER TABLE accounts ADD COLUMN opening_balance_cents INTEGER NOT NULL DEFAULT 0;
+
+UPDATE accounts
+SET opening_balance_cents = balance_cents - COALESCE(
+	(SELECT SUM(amount_cents) FROM transactions WHERE account_id = accounts.id),
+	0
+);
 `

@@ -207,9 +207,13 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	}
 	os.RemoveAll(backup)
 
-	_ = exec.Command("open", "-a", appBundle).Start()
+	_ = macOSRelaunchCommand(appBundle).Start()
 	wailsruntime.Quit(a.ctx)
 	return nil
+}
+
+func macOSRelaunchCommand(appBundle string) *exec.Cmd {
+	return exec.Command("open", "-n", "-a", appBundle)
 }
 
 func verifyMacOSCodeSignature(appPath string) error {

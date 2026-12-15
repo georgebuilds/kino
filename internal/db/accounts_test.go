@@ -128,40 +128,69 @@ func TestGetAccount_Missing_ReturnsNilNil(t *testing.T) {
 	}
 }
 
-func TestRecalcBalance_NoTransactions_SetsZero(t *testing.T) {
+func TestRecalcBalance_NoTransactions_PreservesOpeningBalance(t *testing.T) {
 	d := newTestDB(t)
 
-	a := &models.Account{Name: "NoTxAcct", Type: models.AccountChecking, BalanceCents: 999, Currency: "USD"}
-	if err := d.CreateAccount(a); err != nil {
-		t.Fatalf("CreateAccount: %v", err)
+	nonZero := &models.Account{Name: "NoTxAcct", Type: models.AccountChecking, OpeningBalanceCents: 999, Currency: "USD"}
+	if err := d.CreateAccount(nonZero); err != nil {
+		t.Fatalf("CreateAccount nonZero: %v", err)
+	}
+	zero := &models.Account{Name: "ZeroAcct", Type: models.AccountChecking, OpeningBalanceCents: 0, Currency: "USD"}
+	if err := d.CreateAccount(zero); err != nil {
+		t.Fatalf("CreateAccount zero: %v", err)
 	}
 
-	if err := d.RecalcBalance(a.ID); err != nil {
-		t.Fatalf("RecalcBalance: %v", err)
+	if err := d.RecalcBalance(nonZero.ID); err != nil {
+		t.Fatalf("RecalcBalance nonZero: %v", err)
+	}
+	if err := d.RecalcBalance(zero.ID); err != nil {
+		t.Fatalf("RecalcBalance zero: %v", err)
 	}
 
-	got, err := d.GetAccount(a.ID)
-	if err != nil {
-		t.Fatalf("GetAccount: %v", err)
+	gotNonZero, err := d.GetAccount(nonZero.ID)
+	if err != nil || gotNonZero == nil {
+		t.Fatalf("GetAccount nonZero: %v, %+v", err, gotNonZero)
 	}
-	if got == nil {
-		t.Fatal("GetAccount returned nil")
+	if gotNonZero.BalanceCents != 999 || gotNonZero.OpeningBalanceCents != 999 {
+		t.Fatalf("nonZero = (bal:%d, open:%d), want (999, 999)", gotNonZero.BalanceCents, gotNonZero.OpeningBalanceCents)
 	}
-	if got.BalanceCents != 0 {
-		t.Fatalf("BalanceCents = %d, want 0 (no transactions)", got.BalanceCents)
+
+	gotZero, err := d.GetAccount(zero.ID)
+	if err != nil || gotZero == nil {
+		t.Fatalf("GetAccount zero: %v, %+v", err, gotZero)
+	}
+	if gotZero.BalanceCents != 0 || gotZero.OpeningBalanceCents != 0 {
+		t.Fatalf("zero = (bal:%d, open:%d), want (0, 0)", gotZero.BalanceCents, gotZero.OpeningBalanceCents)
+	}
+
+	// Adding then deleting a transaction must keep opening balance intact.
+	tx := &models.Transaction{AccountID: nonZero.ID, Date: mustDate(2025, 2, 1), AmountCents: -250, Payee: "Coffee"}
+	if err := d.CreateTransactionAndRecalc(tx); err != nil {
+		t.Fatalf("CreateTransactionAndRecalc: %v", err)
+	}
+	afterAdd, _ := d.GetAccount(nonZero.ID)
+	if afterAdd.BalanceCents != 749 {
+		t.Fatalf("BalanceCents after add = %d, want 749", afterAdd.BalanceCents)
+	}
+	if err := d.DeleteTransactionAndRecalc(tx.ID); err != nil {
+		t.Fatalf("DeleteTransactionAndRecalc: %v", err)
+	}
+	afterDel, _ := d.GetAccount(nonZero.ID)
+	if afterDel.BalanceCents != 999 {
+		t.Fatalf("BalanceCents after delete = %d, want 999", afterDel.BalanceCents)
 	}
 }
 
 func TestUpdateAccount(t *testing.T) {
 	d := newTestDB(t)
 
-	a := &models.Account{Name: "Before", Type: models.AccountChecking, BalanceCents: 100, Currency: "USD"}
+	a := &models.Account{Name: "Before", Type: models.AccountChecking, OpeningBalanceCents: 100, Currency: "USD"}
 	if err := d.CreateAccount(a); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
 	a.Name = "After"
-	a.BalanceCents = 9999
+	a.OpeningBalanceCents = 9999
 	a.Currency = "EUR"
 	if err := d.UpdateAccount(a); err != nil {
 		t.Fatalf("UpdateAccount: %v", err)
@@ -174,7 +203,65 @@ func TestUpdateAccount(t *testing.T) {
 	if got == nil {
 		t.Fatal("GetAccount returned nil after update")
 	}
-	if got.Name != "After" || got.BalanceCents != 9999 || got.Currency != "EUR" {
+	if got.Name != "After" || got.OpeningBalanceCents != 9999 || got.BalanceCents != 9999 || got.Currency != "EUR" {
 		t.Fatalf("UpdateAccount did not persist: got %+v", got)
+	}
+}
+
+func TestUpdateAccount_RecomputesBalanceAtomicallyWithTransactions(t *testing.T) {
+	d := newTestDB(t)
+
+	a := &models.Account{Name: "Checking", Type: models.AccountChecking, OpeningBalanceCents: 10000, Currency: "USD"}
+	if err := d.CreateAccount(a); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	if a.BalanceCents != 10000 {
+		t.Fatalf("initial BalanceCents = %d, want 10000", a.BalanceCents)
+	}
+
+	tx := &models.Transaction{AccountID: a.ID, Date: mustDate(2025, 3, 1), AmountCents: -2500, Payee: "Market"}
+	if err := d.CreateTransactionAndRecalc(tx); err != nil {
+		t.Fatalf("CreateTransactionAndRecalc: %v", err)
+	}
+
+	// Updating opening balance recomputes balance = 15000 + (-2500) = 12500.
+	a.OpeningBalanceCents = 15000
+	if err := d.UpdateAccount(a); err != nil {
+		t.Fatalf("UpdateAccount: %v", err)
+	}
+	if a.BalanceCents != 12500 {
+		t.Fatalf("returned BalanceCents = %d, want 12500", a.BalanceCents)
+	}
+	got, err := d.GetAccount(a.ID)
+	if err != nil || got == nil {
+		t.Fatalf("GetAccount: %v, %+v", err, got)
+	}
+	if got.OpeningBalanceCents != 15000 || got.BalanceCents != 12500 {
+		t.Fatalf("stored = (open:%d, bal:%d), want (15000, 12500)", got.OpeningBalanceCents, got.BalanceCents)
+	}
+
+	// Trigger aborting balance_cents update must roll back opening_balance_cents too.
+	if _, err := d.Exec(`
+		CREATE TRIGGER fail_balance_recalc
+		BEFORE UPDATE OF balance_cents ON accounts
+		BEGIN
+			SELECT RAISE(ABORT, 'recalc aborted');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	a.Name = "ShouldRollBack"
+	a.OpeningBalanceCents = 99999
+	if err := d.UpdateAccount(a); err == nil {
+		t.Fatal("UpdateAccount succeeded despite balance_cents trigger abort")
+	}
+
+	afterAbort, err := d.GetAccount(a.ID)
+	if err != nil || afterAbort == nil {
+		t.Fatalf("GetAccount after abort: %v, %+v", err, afterAbort)
+	}
+	if afterAbort.Name != "Checking" || afterAbort.OpeningBalanceCents != 15000 || afterAbort.BalanceCents != 12500 {
+		t.Fatalf("expected atomic rollback, got %+v", afterAbort)
 	}
 }

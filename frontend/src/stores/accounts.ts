@@ -32,17 +32,24 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  let seq = 0
+
   async function fetch() {
-    if (loading.value) return
+    const my = ++seq
     loading.value = true
     error.value   = null
     try {
-      accounts.value = await ListAccounts()
+      const list = await ListAccounts()
+      if (my !== seq) return
+      accounts.value = list ?? []
     } catch (e: any) {
+      if (my !== seq) return
       error.value = e?.message ?? 'Failed to load accounts'
     } finally {
-      loading.value  = false
-      initialised.value = true
+      if (my === seq) {
+        loading.value     = false
+        initialised.value = true
+      }
     }
   }
 
@@ -54,8 +61,7 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   async function update(acc: Account) {
     await UpdateAccount(acc)
-    const idx = accounts.value.findIndex(a => a.id === acc.id)
-    if (idx !== -1) accounts.value[idx] = acc
+    await fetch()
   }
 
   async function remove(id: number) {

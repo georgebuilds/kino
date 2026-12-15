@@ -346,3 +346,16 @@ func TestFetchAndVerifySHA256(t *testing.T) {
 		}
 	})
 }
+
+func TestMacOSRelaunchCommand_UsesNewInstanceFlag(t *testing.T) {
+	cmd := macOSRelaunchCommand("/Applications/kino.app")
+	want := []string{"open", "-n", "-a", "/Applications/kino.app"}
+	if len(cmd.Args) != len(want) {
+		t.Fatalf("cmd.Args = %v, want %v", cmd.Args, want)
+	}
+	for i := range want {
+		if cmd.Args[i] != want[i] {
+			t.Errorf("cmd.Args[%d] = %q, want %q", i, cmd.Args[i], want[i])
+		}
+	}
+}

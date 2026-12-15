@@ -105,6 +105,14 @@ import { X, Loader2 } from 'lucide-vue-next'
 import type { Budget, BudgetLine } from '../../stores/budgets'
 import type { Category }   from '../../stores/categories'
 import { useFocusTrap } from './useFocusTrap'
+import { runModalSave } from '../../utils/modal'
+
+export interface BudgetSavePayload {
+  categoryId:  number
+  amountCents: number
+  period:      string
+  rollsOver:   boolean
+}
 
 const props = defineProps<{
   line?:             BudgetLine      // defined = edit, undefined = create
@@ -113,11 +121,11 @@ const props = defineProps<{
   categories:        Category[]
   /** IDs already budgeted — excluded from the "new budget" dropdown */
   budgetedIds:       number[]
+  save:              (payload: BudgetSavePayload) => Promise<void>
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'saved', payload: { categoryId: number; amountCents: number; period: string; rollsOver: boolean }): void
 }>()
 
 const isEdit   = computed(() => !!props.line)
@@ -180,14 +188,17 @@ async function submit() {
   const raw = parseFloat(amountDisplay.value || '0')
   if (isNaN(raw) || raw <= 0) { error.value = 'Please enter a valid amount.'; return }
 
-  busy.value = true
-  emit('saved', {
-    categoryId:  form.value.categoryId as number,
-    amountCents: Math.round(raw * 100),
-    period:      form.value.period,
-    rollsOver:   form.value.rollsOver,
-  })
-  // busy stays true until the parent closes this modal
+  await runModalSave(
+    props.save,
+    {
+      categoryId:  form.value.categoryId as number,
+      amountCents: Math.round(raw * 100),
+      period:      form.value.period,
+      rollsOver:   form.value.rollsOver,
+    },
+    { busy, error },
+    'Failed to save budget.',
+  )
 }
 </script>
 

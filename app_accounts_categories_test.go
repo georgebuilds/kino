@@ -61,6 +61,61 @@ func TestApp_CreateUpdateDeleteAccount(t *testing.T) {
 	}
 }
 
+func TestApp_OpeningBalancePreservedAndEditable(t *testing.T) {
+	a := newTestApp(t)
+
+	acc, err := a.CreateAccount(models.Account{
+		Name:                "Checking",
+		Type:                models.AccountChecking,
+		OpeningBalanceCents: 100000,
+		Currency:            "USD",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	if acc.BalanceCents != 100000 || acc.OpeningBalanceCents != 100000 {
+		t.Fatalf("created account = (bal:%d, open:%d), want (100000, 100000)", acc.BalanceCents, acc.OpeningBalanceCents)
+	}
+
+	tx, err := a.CreateTransaction(models.Transaction{
+		AccountID:   acc.ID,
+		Date:        mustDate(2025, 5, 1),
+		AmountCents: -2500,
+		Payee:       "Grocery",
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction: %v", err)
+	}
+
+	list, err := a.ListAccounts()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListAccounts: %v, %+v", err, list)
+	}
+	if list[0].BalanceCents != 97500 {
+		t.Fatalf("BalanceCents after tx = %d, want 97500", list[0].BalanceCents)
+	}
+
+	// Edit opening balance -> BalanceCents recomputed atomically with existing tx.
+	acc.OpeningBalanceCents = 120000
+	if err := a.UpdateAccount(acc); err != nil {
+		t.Fatalf("UpdateAccount: %v", err)
+	}
+	list, _ = a.ListAccounts()
+	if list[0].OpeningBalanceCents != 120000 || list[0].BalanceCents != 117500 {
+		t.Fatalf("after opening balance edit = (open:%d, bal:%d), want (120000, 117500)",
+			list[0].OpeningBalanceCents, list[0].BalanceCents)
+	}
+
+	// Deleting the transaction returns BalanceCents to OpeningBalanceCents.
+	if err := a.DeleteTransaction(tx.ID); err != nil {
+		t.Fatalf("DeleteTransaction: %v", err)
+	}
+	list, _ = a.ListAccounts()
+	if list[0].BalanceCents != 120000 {
+		t.Fatalf("BalanceCents after tx delete = %d, want 120000", list[0].BalanceCents)
+	}
+}
+
 func TestApp_ListAccounts_RequireDB(t *testing.T) {
 	_, err := (&App{}).ListAccounts()
 	if err == nil || !strings.Contains(err.Error(), "no file open") {
@@ -323,6 +378,96 @@ func TestApp_UpdateTransaction_CrossAccount_RecalcsBothAccounts(t *testing.T) {
 	if accA2.BalanceCents != 0 {
 		t.Errorf("account A balance after move = %d, want 0", accA2.BalanceCents)
 	}
+}
+
+func TestApp_TransactionMutations_AtomicWithBalanceRecalc(t *testing.T) {
+	installFailTrigger := func(t *testing.T, a *App) {
+		t.Helper()
+		_, err := a.db.Exec(`
+			CREATE TRIGGER fail_accounts_update
+			BEFORE UPDATE ON accounts
+			BEGIN
+				SELECT RAISE(ABORT, 'simulated recalc failure');
+			END;
+		`)
+		if err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+	}
+
+	t.Run("CreateTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		installFailTrigger(t, a)
+
+		_, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "Grocery",
+		})
+		if err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		page, err := a.ListTransactions(db.TxFilter{AccountID: &accID})
+		if err != nil {
+			t.Fatalf("ListTransactions: %v", err)
+		}
+		if page.Total != 0 {
+			t.Fatalf("expected 0 transactions after rollback, got %d", page.Total)
+		}
+	})
+
+	t.Run("UpdateTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		tx, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "Original",
+		})
+		if err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+		installFailTrigger(t, a)
+
+		tx.Payee = "Mutated"
+		tx.AmountCents = -9999
+		if err := a.UpdateTransaction(tx); err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		got, err := a.GetTransaction(tx.ID)
+		if err != nil || got == nil {
+			t.Fatalf("GetTransaction: %v, %+v", err, got)
+		}
+		if got.Payee != "Original" || got.AmountCents != -2500 {
+			t.Fatalf("expected update rolled back, got %+v", got)
+		}
+	})
+
+	t.Run("DeleteTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		tx, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "KeepMe",
+		})
+		if err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+		installFailTrigger(t, a)
+
+		if err := a.DeleteTransaction(tx.ID); err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		got, err := a.GetTransaction(tx.ID)
+		if err != nil || got == nil {
+			t.Fatalf("expected delete rolled back, got err=%v tx=%+v", err, got)
+		}
+	})
 }
 
 func TestApp_UpdateCategory_RequireDB(t *testing.T) {

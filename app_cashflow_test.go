@@ -258,3 +258,48 @@ func TestGetCashFlow_NullCategory_BucketedAsUncategorized(t *testing.T) {
 		t.Error("RightNodes should contain an 'Uncategorized' expense node")
 	}
 }
+
+func TestGetCashFlow_DeficitMonthLinksDoNotExceedSourceNodes(t *testing.T) {
+	a := newTestApp(t)
+	accID := insertTestAccount(t, a, "Checking")
+
+	incCat := models.Category{Name: "Salary", Color: "#111", Icon: "tag", IsIncome: true}
+	if err := a.db.CreateCategory(&incCat); err != nil {
+		t.Fatalf("create incCat: %v", err)
+	}
+	rentCat := models.Category{Name: "Rent", Color: "#222", Icon: "tag"}
+	if err := a.db.CreateCategory(&rentCat); err != nil {
+		t.Fatalf("create rentCat: %v", err)
+	}
+	foodCat := models.Category{Name: "Food", Color: "#333", Icon: "tag"}
+	if err := a.db.CreateCategory(&foodCat); err != nil {
+		t.Fatalf("create foodCat: %v", err)
+	}
+
+	day := mustDate(2025, 7, 10)
+	insertTestTx(t, a, accID, day, 5000, &incCat.ID)    // $50 income
+	insertTestTx(t, a, accID, day, -15000, &rentCat.ID) // $150 rent
+	insertTestTx(t, a, accID, day, -5000, &foodCat.ID)  // $50 food
+
+	cf, err := a.GetCashFlow(2025, 7)
+	if err != nil {
+		t.Fatalf("GetCashFlow: %v", err)
+	}
+
+	outgoingBySource := map[string]int64{}
+	incomingByTarget := map[string]int64{}
+	for _, lk := range cf.Links {
+		outgoingBySource[lk.SourceID] += lk.ValueCents
+		incomingByTarget[lk.TargetID] += lk.ValueCents
+	}
+	for _, ln := range cf.LeftNodes {
+		if outgoingBySource[ln.ID] > ln.ValueCents {
+			t.Errorf("source %s outgoing sum = %d exceeds node value %d", ln.ID, outgoingBySource[ln.ID], ln.ValueCents)
+		}
+	}
+	for _, rn := range cf.RightNodes {
+		if incomingByTarget[rn.ID] > rn.ValueCents {
+			t.Errorf("target %s incoming sum = %d exceeds node value %d", rn.ID, incomingByTarget[rn.ID], rn.ValueCents)
+		}
+	}
+}

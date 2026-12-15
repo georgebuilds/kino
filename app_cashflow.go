@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/bits"
 
 	"kino/internal/db"
 )
@@ -155,19 +156,19 @@ func (a *App) GetCashFlow(year, month int) (CashFlow, error) {
 
 	// ── Links: proportional allocation ───────────────────────────────────
 	// Each income source flows into every right node proportionally.
-	// ribbon value = left.value × right.value / totalIncome
-	//
-	// Edge case: when totalIncome == 0 but expenses > 0, we still need links.
-	// We use totalExpenses as the denominator in that case.
+	// Using max(totalIncome, totalExpenses) as the denominator ensures link
+	// sums never exceed their source or target node values in deficit months.
 	denom := totalIncome
-	if denom == 0 {
+	if totalExpenses > denom {
 		denom = totalExpenses
 	}
 
 	var links []FlowLink
 	for _, ln := range leftNodes {
 		for _, rn := range rightNodes {
-			v := int64(float64(ln.ValueCents) * float64(rn.ValueCents) / float64(denom))
+			hi, lo := bits.Mul64(uint64(ln.ValueCents), uint64(rn.ValueCents))
+			q, _ := bits.Div64(hi, lo, uint64(denom))
+			v := int64(q)
 			if v <= 0 {
 				continue
 			}

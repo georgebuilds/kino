@@ -1,6 +1,42 @@
 package models
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// flexTime accepts both RFC 3339 timestamps and YYYY-MM-DD calendar date strings
+// during JSON decoding while preserving standard time.Time fields on models.
+type flexTime time.Time
+
+func (ft *flexTime) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*ft = flexTime{}
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return err
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		*ft = flexTime{}
+		return nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		*ft = flexTime(t)
+		return nil
+	}
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return err
+	}
+	*ft = flexTime(t)
+	return nil
+}
 
 // All monetary values are stored in cents (int64) to avoid floating-point drift.
 // Negative = money out, positive = money in, from the user's perspective.
@@ -19,17 +55,18 @@ const (
 )
 
 type Account struct {
-	ID           int64       `json:"id"`
-	Name         string      `json:"name"`
-	Type         AccountType `json:"type"`
-	Institution  string      `json:"institution"`
-	BalanceCents int64       `json:"balanceCents"`
-	Currency     string      `json:"currency"`
-	IsHidden     bool        `json:"isHidden"`
-	SortOrder    int         `json:"sortOrder"`
-	LastSyncedAt *time.Time  `json:"lastSyncedAt"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
+	ID                  int64       `json:"id"`
+	Name                string      `json:"name"`
+	Type                AccountType `json:"type"`
+	Institution         string      `json:"institution"`
+	BalanceCents        int64       `json:"balanceCents"`
+	OpeningBalanceCents int64       `json:"openingBalanceCents"`
+	Currency            string      `json:"currency"`
+	IsHidden            bool        `json:"isHidden"`
+	SortOrder           int         `json:"sortOrder"`
+	LastSyncedAt        *time.Time  `json:"lastSyncedAt"`
+	CreatedAt           time.Time   `json:"createdAt"`
+	UpdatedAt           time.Time   `json:"updatedAt"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,6 +87,25 @@ type Transaction struct {
 	ImportSource    string     `json:"importSource"`
 	CreatedAt       time.Time  `json:"createdAt"`
 	UpdatedAt       time.Time  `json:"updatedAt"`
+}
+
+func (t *Transaction) UnmarshalJSON(data []byte) error {
+	type alias Transaction
+	aux := struct {
+		Date      flexTime `json:"date"`
+		CreatedAt flexTime `json:"createdAt"`
+		UpdatedAt flexTime `json:"updatedAt"`
+		*alias
+	}{
+		alias: (*alias)(t),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	t.Date = time.Time(aux.Date)
+	t.CreatedAt = time.Time(aux.CreatedAt)
+	t.UpdatedAt = time.Time(aux.UpdatedAt)
+	return nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,6 +139,32 @@ type Budget struct {
 	RollsOver   bool         `json:"rollsOver"`
 	StartDate   time.Time    `json:"startDate"`
 	EndDate     *time.Time   `json:"endDate"`
+}
+
+func (b *Budget) UnmarshalJSON(data []byte) error {
+	type alias Budget
+	aux := struct {
+		StartDate flexTime  `json:"startDate"`
+		EndDate   *flexTime `json:"endDate"`
+		*alias
+	}{
+		alias: (*alias)(b),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	b.StartDate = time.Time(aux.StartDate)
+	if aux.EndDate != nil {
+		ed := time.Time(*aux.EndDate)
+		if !ed.IsZero() {
+			b.EndDate = &ed
+		} else {
+			b.EndDate = nil
+		}
+	} else {
+		b.EndDate = nil
+	}
+	return nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

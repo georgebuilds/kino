@@ -876,3 +876,33 @@ func TestMergeTransaction_AdoptsDeleteCategoryAndNotesWhenKeepIsEmpty(t *testing
 		t.Fatalf("merged Notes = %q, want \"memo here\"", got.Notes)
 	}
 }
+
+func TestUpdateTransaction_EmptyPayeeNormalizedFallsBackToPayee(t *testing.T) {
+	d := newTestDB(t)
+	acc := insertTestAccount(t, d, "AccNormFallback")
+
+	tx := &models.Transaction{
+		AccountID:       acc,
+		Date:            mustDate(2025, 6, 1),
+		AmountCents:     -1200,
+		Payee:           "Coffee Roasters",
+		PayeeNormalized: "coffee roasters",
+	}
+	if err := d.CreateTransaction(tx); err != nil {
+		t.Fatalf("CreateTransaction: %v", err)
+	}
+
+	tx.Payee = "Tea House"
+	tx.PayeeNormalized = ""
+	if err := d.UpdateTransaction(tx); err != nil {
+		t.Fatalf("UpdateTransaction: %v", err)
+	}
+
+	got, err := d.GetTransaction(tx.ID)
+	if err != nil || got == nil {
+		t.Fatalf("GetTransaction: %v, %+v", err, got)
+	}
+	if got.PayeeNormalized != "Tea House" {
+		t.Fatalf("PayeeNormalized = %q, want %q", got.PayeeNormalized, "Tea House")
+	}
+}

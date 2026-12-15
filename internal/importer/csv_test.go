@@ -413,3 +413,33 @@ func TestLooksLikeHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestParseCSV_UTF8BOM(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+	}{
+		{
+			name: "unquoted header with UTF-8 BOM",
+			data: "\ufeffDate,Description,Amount\n2025-01-15,Coffee,-4.50\n",
+		},
+		{
+			name: "quoted header with UTF-8 BOM",
+			data: "\ufeff\"Date\",\"Description\",\"Amount\"\n2025-01-15,Coffee,-4.50\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, warnings, err := ParseCSV(strings.NewReader(tc.data), 1)
+			if err != nil {
+				t.Fatalf("ParseCSV(%s): %v", tc.name, err)
+			}
+			if len(warnings) != 0 {
+				t.Fatalf("unexpected warnings: %v", warnings)
+			}
+			if len(rows) != 1 || rows[0].Date != "2025-01-15" || rows[0].AmountCents != -450 || rows[0].Payee != "Coffee" {
+				t.Fatalf("unexpected rows: %+v", rows)
+			}
+		})
+	}
+}

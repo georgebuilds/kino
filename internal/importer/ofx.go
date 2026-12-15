@@ -234,8 +234,9 @@ type ccMsgXML struct {
 }
 
 type stmtXML struct {
-	AcctID string    `xml:"BANKACCTFROM>ACCTID"`
-	Txs    []txXML   `xml:"BANKTRANLIST>STMTTRN"`
+	AcctID   string  `xml:"BANKACCTFROM>ACCTID"`
+	CCAcctID string  `xml:"CCACCTFROM>ACCTID"`
+	Txs      []txXML `xml:"BANKTRANLIST>STMTTRN"`
 }
 
 type txXML struct {
@@ -267,7 +268,10 @@ func parseOFXv2(data []byte, accountID int64) ([]Row, string, []string, error) {
 	var firstAcctExtID string
 	seenAcctIDs := make(map[string]struct{})
 	for _, stmt := range stmts {
-		acctExtID := stmt.AcctID
+		acctExtID := strings.TrimSpace(stmt.AcctID)
+		if acctExtID == "" {
+			acctExtID = strings.TrimSpace(stmt.CCAcctID)
+		}
 		if acctExtID == "" {
 			acctExtID = fmt.Sprintf("account-%d", accountID)
 		}

@@ -609,3 +609,44 @@ func TestParseOFXDate_Variants(t *testing.T) {
 		})
 	}
 }
+
+func TestParseOFX_V2_CreditCardUsesCCAcctFromID(t *testing.T) {
+	const input = `<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <CREDITCARDMSGSRSV1>
+    <CCSTMTTRNRS>
+      <CCSTMTRS>
+        <CCACCTFROM>
+          <ACCTID>4111-CARD-9999</ACCTID>
+        </CCACCTFROM>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <FITID>CC-TX-1</FITID>
+            <DTPOSTED>20250501</DTPOSTED>
+            <TRNAMT>-19.99</TRNAMT>
+            <NAME>Streaming Service</NAME>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </CCSTMTRS>
+    </CCSTMTTRNRS>
+  </CREDITCARDMSGSRSV1>
+</OFX>`
+
+	rows, acctExtID, warnings, err := ParseOFX(strings.NewReader(input), 7)
+	if err != nil {
+		t.Fatalf("ParseOFX unexpected error: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", warnings)
+	}
+	if acctExtID != "4111-CARD-9999" {
+		t.Fatalf("acctExtID = %q, want %q", acctExtID, "4111-CARD-9999")
+	}
+	if len(rows) != 1 {
+		t.Fatalf("len(rows) = %d, want 1", len(rows))
+	}
+	wantHash := HashOFX("4111-CARD-9999", "CC-TX-1")
+	if rows[0].ImportHash != wantHash {
+		t.Errorf("ImportHash = %q, want %q", rows[0].ImportHash, wantHash)
+	}
+}

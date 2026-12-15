@@ -1,6 +1,8 @@
 package importer
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -85,8 +87,22 @@ const maxWarnings = 20
 // Hard structural problems (no header row, missing required column, I/O error)
 // return an error. Per-row parse failures are collected into the warnings slice
 // and the bad row is skipped; the caller surfaces these to the user.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func stripUTF8BOM(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	if peek, err := br.Peek(len(utf8BOM)); err == nil && bytes.Equal(peek, utf8BOM) {
+		_, _ = br.Discard(len(utf8BOM))
+	}
+	return br
+}
+
+func normalizeHeaderCell(cell string) string {
+	return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cell, "\ufeff")))
+}
+
 func ParseCSV(r io.Reader, accountID int64) ([]Row, []string, error) {
-	cr := csv.NewReader(r)
+	cr := csv.NewReader(stripUTF8BOM(r))
 	cr.TrimLeadingSpace = true
 	cr.LazyQuotes = true
 	cr.FieldsPerRecord = -1
@@ -140,13 +156,13 @@ func ParseCSV(r io.Reader, accountID int64) ([]Row, []string, error) {
 func looksLikeHeader(rec []string) bool {
 	matches := 0
 	for _, cell := range rec {
-		k := strings.ToLower(strings.TrimSpace(cell))
+		k := normalizeHeaderCell(cell)
 		if _, ok := knownHeaders[k]; ok {
 			matches++
 		}
 		// A cell that looks like a number (optional sign/currency, then digits)
 		// is a strong signal that this is a data row, not a header.
-		if looksNumeric(strings.TrimSpace(cell)) {
+		if looksNumeric(strings.TrimSpace(strings.TrimPrefix(cell, "\ufeff"))) {
 			return false
 		}
 	}
@@ -184,7 +200,7 @@ func detectColumns(headers []string) (colMap, error) {
 		credit: missing, payee: missing, notes: missing,
 	}
 	for i, h := range headers {
-		k := strings.ToLower(strings.TrimSpace(h))
+		k := normalizeHeaderCell(h)
 		switch knownHeaders[k] {
 		case colDate:
 			if cm.date == missing {

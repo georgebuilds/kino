@@ -2,6 +2,7 @@
 
 ## 2026-12-15
 
+- Added [schema migration v2 (`accounts.opening_balance_cents`)](storage.md) with backfill from existing balances minus transaction sums, atomic balance recomputation in `CreateAccount`, `UpdateAccount`, and `recalcBalance`, editable opening balance in `AccountModal`, and backend-synced Pinia account updates while keeping `GetNetWorthHistory` anchored on `balance_cents` without double-counting.
 - Hardened [transaction atomicity and RPC date serialization](storage.md): wrapped single-row transaction creates, updates, deletes, and duplicate merges with balance recalculation inside single SQLite transactions; accepted both `YYYY-MM-DD` and RFC 3339 date payloads on Go models and normalized frontend date submissions/display; fixed UTF-8 BOM CSV header parsing, OFX v2 `<CCACCTFROM>` account ID extraction, deficit-month cash-flow allocation, modal save error handling, setup file-picker cancellation, stale filter/balance refreshes, category reparenting subtree depth checks, and budget month-navigation concurrency.
 - Updated [macOS auto-update relaunch](release-and-updates.md) to invoke `open -n -a` before quitting so macOS starts a new instance of the replaced bundle.
 

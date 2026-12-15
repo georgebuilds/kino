@@ -6,25 +6,25 @@ export function isLiabilityAccountType(type: string): boolean {
 
 /**
  * Formats an account's stored openingBalanceCents for the numeric modal input.
- * Liabilities are stored as negative cents (amount owed) and displayed as a
- * positive number to match the modal prompt.
+ * Liabilities are stored with inverted sign (negative cents = amount owed,
+ * positive cents = credit/overpayment) and displayed as owed amount so
+ * parseOpeningBalanceInput(formatOpeningBalanceInput(c, t), t) === c.
  */
 export function formatOpeningBalanceInput(openingBalanceCents: number, type: string): string {
   const cents = Number.isFinite(openingBalanceCents) ? openingBalanceCents : 0
-  if (isLiabilityAccountType(type)) {
-    const displayCents = cents <= 0 ? Math.abs(cents) : -cents
-    return (displayCents / 100).toFixed(2)
-  }
-  return (cents / 100).toFixed(2)
+  if (cents === 0) return '0.00'
+  const displayCents = isLiabilityAccountType(type) ? -cents : cents
+  return (displayCents / 100).toFixed(2)
 }
 
 /**
  * Parses the numeric opening balance input into signed integer cents.
- * Liabilities are stored as negative cents (amount owed).
+ * For liabilities, positive input represents debt (stored as negative cents)
+ * and negative input represents a credit/overpayment (stored as positive cents).
  */
 export function parseOpeningBalanceInput(display: string, type: string): number {
   const raw = parseFloat(display || '0')
   const cents = Math.round((Number.isNaN(raw) ? 0 : raw) * 100)
   if (cents === 0) return 0
-  return isLiabilityAccountType(type) ? -Math.abs(cents) : cents
+  return isLiabilityAccountType(type) ? -cents : cents
 }

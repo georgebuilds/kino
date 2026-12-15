@@ -64,10 +64,10 @@
             <p class="field__hint">
               {{ isEdit
                 ? (isLiability
-                  ? 'Starting amount owed before transactions (positive number). Current balance updates automatically.'
+                  ? 'Starting amount owed before transactions (use a negative number for a credit balance). Current balance updates automatically.'
                   : 'Starting balance before transactions. Current balance updates automatically.')
                 : (isLiability
-                  ? 'Enter what you currently owe as a positive number.'
+                  ? 'Enter what you currently owe as a positive number (negative for a credit balance).'
                   : 'Enter your starting balance.') }}
             </p>
           </div>

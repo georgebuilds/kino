@@ -5,7 +5,7 @@ tags: ["sqlite", "wal", "migrations", "budgets", "cents"]
 status: "stable"
 generated:
   by: "human:george"
-  at: "2026-12-07T00:00:00Z"
+  at: "2026-12-15T00:00:00Z"
 ---
 
 # Storage and Budget Math
@@ -28,6 +28,8 @@ All user financial records live in a single `.kino` SQLite file managed by `inte
 - **Versioned migrations:** `kino_meta` tracks `schema_version`. Migrations run inside transactions and are idempotent (`CREATE TABLE IF NOT EXISTS` plus `INSERT OR IGNORE` for the 12 seeded system categories).
 - **Referential integrity:** `transactions.account_id` cascades on account deletion (`ON DELETE CASCADE`); `budgets.category_id` cascades on category deletion; `transactions.category_id` and `transactions.transfer_pair_id` use `ON DELETE SET NULL`. `DeleteCategory` explicitly reassigns transactions to system category `12` (`Uncategorized`) atomically before deleting non-system categories.
 - **Import deduplication:** Partial unique index `idx_transactions_import_hash` (`WHERE import_hash != ''`) makes bulk imports idempotent, complemented by fuzzy duplicate review and `MergeTransaction` (preferring OFX hashes over CSV hashes and keeping the source of the selected hash). Statement insertion, fuzzy matching, and the account balance update share one transaction. Fuzzy matching compares older rows from the other statement format (CSV versus OFX/QFX) with the same account, date, and amount. It supplies the batch IDs as a JSON array and excludes those rows from the existing candidates.
+- **Atomic transaction balance updates:** Single-row transaction creates, updates (including cross-account moves), deletes, and duplicate resolutions (`CreateTransactionAndRecalc`, `UpdateTransactionAndRecalc`, `DeleteTransactionAndRecalc`, `MergeTransaction`) execute the row mutation and affected account balance recalculation inside one SQLite transaction.
+- **RPC calendar date serialization:** `models.Transaction` and `models.Budget` JSON unmarshaling accepts both RFC 3339 timestamps and `YYYY-MM-DD` calendar dates while frontend forms normalize date-only inputs to RFC 3339 UTC midnight (`YYYY-MM-DDT00:00:00Z`) and anchor calendar-date display at local noon (`T12:00:00`) to avoid timezone-offset day shifts.
 
 ## Net Worth History
 

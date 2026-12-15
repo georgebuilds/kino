@@ -125,6 +125,9 @@ import type { Transaction } from '../../stores/transactions'
 import type { Account }     from '../../stores/accounts'
 import type { Category }    from '../../stores/categories'
 import { useFocusTrap } from './useFocusTrap'
+import { buildTransactionPayload } from '../../utils/transactionPayload'
+import { localCalendarDate } from '../../utils/dates'
+import { runModalSave } from '../../utils/modal'
 
 const props = defineProps<{
   transaction?: Transaction
@@ -132,11 +135,11 @@ const props = defineProps<{
   categories:   Category[]
   /** Pre-select account when creating */
   defaultAccountId?: number
+  save: (t: Partial<Transaction>) => Promise<void>
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'saved', t: Partial<Transaction>): void
 }>()
 
 const isEdit   = computed(() => !!props.transaction)
@@ -165,7 +168,7 @@ interface FormState {
 }
 
 function todayStr() {
-  return new Date().toISOString().substring(0, 10)
+  return localCalendarDate(new Date())
 }
 
 function blankForm(): FormState {
@@ -216,23 +219,19 @@ async function submit() {
   const cents  = Math.round((isNaN(raw) ? 0 : raw) * 100)
   const signed = txType.value === 'expense' ? -cents : cents
 
-  const payload: Partial<Transaction> = {
-    ...(isEdit.value && props.transaction ? { id: props.transaction.id } : {}),
-    date:        form.value.date as any,   // Go expects string; backend parses it
-    payee:       form.value.payee.trim(),
-    payeeNormalized: '',
-    accountId:   form.value.accountId as number,
-    amountCents: signed,
-    categoryId:  form.value.categoryId,
-    notes:       form.value.notes,
-    isTransfer:  false,
-    importHash:  props.transaction?.importHash ?? '',
-    importSource: props.transaction?.importSource ?? 'manual',
-  }
+  const payload = buildTransactionPayload(
+    {
+      date:        form.value.date,
+      payee:       form.value.payee,
+      accountId:   form.value.accountId as number,
+      amountCents: signed,
+      categoryId:  form.value.categoryId,
+      notes:       form.value.notes,
+    },
+    props.transaction,
+  )
 
-  busy.value = true
-  emit('saved', payload)
-  // busy stays true until the parent closes this modal
+  await runModalSave(props.save, payload, { busy, error }, 'Failed to save transaction.')
 }
 </script>
 

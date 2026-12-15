@@ -25,6 +25,7 @@
 import { computed } from 'vue'
 import type { models } from '../../../wailsjs/go/models'
 import { iconComponent } from '../../utils/categoryIcons'
+import { formatTransactionDate } from '../../utils/dates'
 
 type Transaction = models.Transaction
 type Category    = models.Category
@@ -48,14 +49,7 @@ function formatAbs(cents: number) {
 }
 
 function formatDate(iso: string) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const today = new Date()
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
-  if (d.toDateString() === today.toDateString()) return 'Today'
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday'
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return formatTransactionDate(iso)
 }
 </script>
 

@@ -210,8 +210,8 @@
       :prefill-category-id="prefillCat"
       :categories="categoriesStore.categories"
       :budgeted-ids="budgetedIds"
+      :save="onSaved"
       @close="closeModal"
-      @saved="onSaved"
     />
   </div>
 </template>
@@ -228,6 +228,7 @@ import { useBudgetsStore }     from '../stores/budgets'
 import { useCategoriesStore }  from '../stores/categories'
 import type { Budget, BudgetLine, UnbudgetedLine } from '../stores/budgets'
 import { formatMoney } from '../utils/currency'
+import { localCalendarDate, toRfc3339Date } from '../utils/dates'
 
 const store            = useBudgetsStore()
 const categoriesStore  = useCategoriesStore()
@@ -334,7 +335,7 @@ const editRawBudget = computed(() =>
 )
 
 async function onSaved(payload: { categoryId: number; amountCents: number; period: string; rollsOver: boolean }) {
-  const today = new Date().toISOString().substring(0, 10)
+  const today = localCalendarDate(new Date())
 
   if (editTarget.value) {
     const existing = editRawBudget.value
@@ -344,8 +345,8 @@ async function onSaved(payload: { categoryId: number; amountCents: number; perio
       amountCents: payload.amountCents,
       period:      payload.period,
       rollsOver:   payload.rollsOver,
-      startDate:   existing?.startDate || today,
-      endDate:     existing?.endDate,
+      startDate:   toRfc3339Date(String(existing?.startDate || today)),
+      endDate:     existing?.endDate ? toRfc3339Date(String(existing.endDate)) : existing?.endDate,
     } as Budget)
   } else {
     const viewedStart = `${String(store.year).padStart(4, '0')}-${String(store.month).padStart(2, '0')}-01`
@@ -354,7 +355,7 @@ async function onSaved(payload: { categoryId: number; amountCents: number; perio
       amountCents: payload.amountCents,
       period:      payload.period,
       rollsOver:   payload.rollsOver,
-      startDate:   viewedStart,
+      startDate:   toRfc3339Date(viewedStart),
       endDate:     undefined,
     })
   }

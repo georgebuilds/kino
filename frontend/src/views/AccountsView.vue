@@ -116,8 +116,8 @@
     <AccountModal
       v-if="showModal"
       :account="editTarget ?? undefined"
+      :save="onSaved"
       @close="closeModal"
-      @saved="onSaved"
     />
   </div>
 </template>
@@ -169,18 +169,14 @@ function closeModal() {
 }
 
 async function onSaved(draft: Account) {
-  try {
-    if (editTarget.value) {
-      // Merge draft onto original; preserve id, timestamps, balanceCents (not editable in modal)
-      const merged = { ...editTarget.value, ...draft, id: editTarget.value.id } as Account
-      await accountsStore.update(merged)
-    } else {
-      await accountsStore.create(draft)
-    }
-    closeModal()
-  } catch (e: any) {
-    console.error('Failed to save account:', e?.message ?? e)
+  if (editTarget.value) {
+    // Merge draft onto original; preserve id, timestamps, balanceCents (not editable in modal)
+    const merged = { ...editTarget.value, ...draft, id: editTarget.value.id } as Account
+    await accountsStore.update(merged)
+  } else {
+    await accountsStore.create(draft)
   }
+  closeModal()
 }
 
 // ── Delete ────────────────────────────────────────────────────────────────────

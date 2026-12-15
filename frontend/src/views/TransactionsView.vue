@@ -219,8 +219,8 @@
       :accounts="accountsStore.accounts"
       :categories="categoriesStore.categories"
       :default-account-id="filterAccountId"
+      :save="onSaved"
       @close="closeModal"
-      @saved="onSaved"
     />
 
     <!-- Import modal -->
@@ -367,6 +367,7 @@ async function assignCategory(categoryId: number | null) {
   if (!pickerTx.value) return
   const updated = { ...pickerTx.value, categoryId: categoryId ?? undefined } as Transaction
   await txStore.update(updated)
+  await accountsStore.fetch()
   pickerTx.value = null
 }
 
@@ -375,6 +376,7 @@ const showImportModal = ref(false)
 
 function onImported() {
   txStore.fetch()
+  accountsStore.fetch()
 }
 
 // ── Create / Edit modal ───────────────────────────────────────────────────────
@@ -386,16 +388,13 @@ function openEdit(tx: Transaction) { editTarget.value = { ...tx } as Transaction
 function closeModal() { showModal.value = false; editTarget.value = null }
 
 async function onSaved(draft: Partial<Transaction>) {
-  try {
-    if (editTarget.value) {
-      await txStore.update({ ...editTarget.value, ...draft } as Transaction)
-    } else {
-      await txStore.create(draft as Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>)
-    }
-    closeModal()
-  } catch (e: any) {
-    console.error('Failed to save transaction:', e?.message ?? e)
+  if (editTarget.value) {
+    await txStore.update({ ...editTarget.value, ...draft } as Transaction)
+  } else {
+    await txStore.create(draft as Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>)
   }
+  await accountsStore.fetch()
+  closeModal()
 }
 
 // ── Delete ────────────────────────────────────────────────────────────────────
@@ -414,6 +413,7 @@ async function doDelete() {
   deleteError.value = null
   try {
     await txStore.remove(deleteTarget.value.id)
+    await accountsStore.fetch()
     deleteTarget.value = null
   } catch (e: any) {
     deleteError.value = e?.message ?? 'Failed to delete'

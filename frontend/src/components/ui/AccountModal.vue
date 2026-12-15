@@ -88,15 +88,16 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { X, Loader2 } from 'lucide-vue-next'
 import type { Account } from '../../stores/accounts'
 import { useFocusTrap } from './useFocusTrap'
+import { runModalSave } from '../../utils/modal'
 
 // ── Props / emits ─────────────────────────────────────────────────────────────
 const props = defineProps<{
   account?: Account   // undefined = create mode, defined = edit mode
+  save: (account: Account) => Promise<void>
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'saved', account: Account): void
 }>()
 
 // ── Local state ───────────────────────────────────────────────────────────────
@@ -179,9 +180,12 @@ async function submit() {
     form.value.balanceCents = isLiability.value ? -Math.abs(cents) : cents
   }
 
-  busy.value = true
-  emit('saved', form.value as unknown as Account)
-  // busy stays true until the parent closes this modal
+  await runModalSave(
+    props.save,
+    form.value as unknown as Account,
+    { busy, error },
+    'Failed to save account.',
+  )
 }
 </script>
 

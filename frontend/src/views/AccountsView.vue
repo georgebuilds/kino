@@ -170,7 +170,7 @@ function closeModal() {
 
 async function onSaved(draft: Account) {
   if (editTarget.value) {
-    // Merge draft onto original; preserve id, timestamps, balanceCents (not editable in modal)
+    // Merge draft onto original; backend recomputes balanceCents from openingBalanceCents + transactions.
     const merged = { ...editTarget.value, ...draft, id: editTarget.value.id } as Account
     await accountsStore.update(merged)
   } else {

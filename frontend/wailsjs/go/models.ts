@@ -437,6 +437,7 @@ export namespace models {
 	    type: string;
 	    institution: string;
 	    balanceCents: number;
+	    openingBalanceCents: number;
 	    currency: string;
 	    isHidden: boolean;
 	    sortOrder: number;
@@ -458,6 +459,7 @@ export namespace models {
 	        this.type = source["type"];
 	        this.institution = source["institution"];
 	        this.balanceCents = source["balanceCents"];
+	        this.openingBalanceCents = source["openingBalanceCents"];
 	        this.currency = source["currency"];
 	        this.isHidden = source["isHidden"];
 	        this.sortOrder = source["sortOrder"];

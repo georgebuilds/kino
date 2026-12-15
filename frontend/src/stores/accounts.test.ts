@@ -20,6 +20,7 @@ function makeAccount(overrides: Partial<Account>): Account {
     type: 'checking',
     institution: 'Bank',
     balanceCents: 0,
+    openingBalanceCents: 0,
     currency: 'USD',
     isHidden: false,
     sortOrder: 0,
@@ -53,9 +54,11 @@ describe('useAccountsStore', () => {
   })
 
   it('updates local state on create, update, and remove', async () => {
-    const created = makeAccount({ id: 10, name: 'Cash', type: 'cash', balanceCents: 20000 })
+    const created = makeAccount({ id: 10, name: 'Cash', type: 'cash', openingBalanceCents: 20000, balanceCents: 20000 })
+    const refreshed = makeAccount({ id: 10, name: 'Cash', type: 'cash', openingBalanceCents: 30000, balanceCents: 25000 })
     mocks.CreateAccount.mockResolvedValue(created)
     mocks.UpdateAccount.mockResolvedValue(undefined)
+    mocks.ListAccounts.mockResolvedValue([refreshed])
     mocks.DeleteAccount.mockResolvedValue(undefined)
 
     const store = useAccountsStore()
@@ -63,7 +66,10 @@ describe('useAccountsStore', () => {
     expect(store.accounts).toHaveLength(1)
     expect(store.totalNetWorth).toBe(20000)
 
-    await store.update({ ...created, balanceCents: 25000 } as Account)
+    await store.update({ ...created, openingBalanceCents: 30000 } as Account)
+    expect(mocks.ListAccounts).toHaveBeenCalledTimes(1)
+    expect(store.accounts[0].openingBalanceCents).toBe(30000)
+    expect(store.accounts[0].balanceCents).toBe(25000)
     expect(store.totalNetWorth).toBe(25000)
 
     await store.remove(10)

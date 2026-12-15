@@ -47,8 +47,8 @@
             />
           </div>
 
-          <!-- Opening balance — only shown for new accounts -->
-          <div v-if="!isEdit" class="field">
+          <!-- Opening balance -->
+          <div class="field">
             <label class="field__label" for="acc-balance">Opening balance</label>
             <div class="field__input-wrap">
               <span class="field__prefix">$</span>
@@ -62,7 +62,13 @@
               />
             </div>
             <p class="field__hint">
-              {{ isLiability ? 'Enter what you currently owe as a positive number.' : 'Enter your current balance.' }}
+              {{ isEdit
+                ? (isLiability
+                  ? 'Starting amount owed before transactions (positive number). Current balance updates automatically.'
+                  : 'Starting balance before transactions. Current balance updates automatically.')
+                : (isLiability
+                  ? 'Enter what you currently owe as a positive number.'
+                  : 'Enter your starting balance.') }}
             </p>
           </div>
 
@@ -89,6 +95,11 @@ import { X, Loader2 } from 'lucide-vue-next'
 import type { Account } from '../../stores/accounts'
 import { useFocusTrap } from './useFocusTrap'
 import { runModalSave } from '../../utils/modal'
+import {
+  formatOpeningBalanceInput,
+  isLiabilityAccountType,
+  parseOpeningBalanceInput,
+} from '../../utils/accountOpeningBalance'
 
 // ── Props / emits ─────────────────────────────────────────────────────────────
 const props = defineProps<{
@@ -125,20 +136,20 @@ const typeOptions = [
   { value: 'other',       label: 'Other' },
 ]
 
-const liabilityTypes = new Set(['credit_card', 'loan'])
-const isLiability = computed(() => liabilityTypes.has(form.value.type))
+const isLiability = computed(() => isLiabilityAccountType(form.value.type))
 
 // ── Form state ────────────────────────────────────────────────────────────────
 function blankForm() {
   return {
-    name:        '',
-    type:        'checking' as Account['type'],
-    institution: '',
-    currency:    'USD',
-    isHidden:    false,
-    sortOrder:   0,
-    balanceCents: 0,
-    lastSyncedAt: null as null,
+    name:                '',
+    type:                'checking' as Account['type'],
+    institution:         '',
+    currency:            'USD',
+    isHidden:            false,
+    sortOrder:           0,
+    balanceCents:        0,
+    openingBalanceCents: 0,
+    lastSyncedAt:        null as null,
   }
 }
 
@@ -150,16 +161,19 @@ watch(
   () => props.account,
   (acc) => {
     if (acc) {
+      const opening = acc.openingBalanceCents ?? 0
       form.value = {
-        name:        acc.name,
-        type:        acc.type,
-        institution: acc.institution ?? '',
-        currency:    acc.currency ?? 'USD',
-        isHidden:    acc.isHidden ?? false,
-        sortOrder:   acc.sortOrder ?? 0,
-        balanceCents: acc.balanceCents,
-        lastSyncedAt: null,
+        name:                acc.name,
+        type:                acc.type,
+        institution:         acc.institution ?? '',
+        currency:            acc.currency ?? 'USD',
+        isHidden:            acc.isHidden ?? false,
+        sortOrder:           acc.sortOrder ?? 0,
+        balanceCents:        acc.balanceCents,
+        openingBalanceCents: opening,
+        lastSyncedAt:        null,
       }
+      balanceDisplay.value = formatOpeningBalanceInput(opening, acc.type)
     } else {
       form.value = blankForm()
       balanceDisplay.value = '0.00'
@@ -172,12 +186,10 @@ watch(
 async function submit() {
   error.value = null
 
-  // Parse opening balance for new accounts
+  const openingCents = parseOpeningBalanceInput(balanceDisplay.value, form.value.type)
+  form.value.openingBalanceCents = openingCents
   if (!isEdit.value) {
-    const raw = parseFloat(balanceDisplay.value || '0')
-    const cents = Math.round((isNaN(raw) ? 0 : raw) * 100)
-    // Liabilities: store as negative cents (owed)
-    form.value.balanceCents = isLiability.value ? -Math.abs(cents) : cents
+    form.value.balanceCents = openingCents
   }
 
   await runModalSave(

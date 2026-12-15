@@ -91,10 +91,38 @@ func (db *DB) GetTransaction(id int64) (*models.Transaction, error) {
 }
 
 func (db *DB) CreateTransaction(t *models.Transaction) error {
+	return createTransaction(db, t)
+}
+
+func (db *DB) CreateTransactionAndRecalc(t *models.Transaction) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	prevID := t.ID
+	if err := createTransaction(tx, t); err != nil {
+		return err
+	}
+	if err := recalcBalance(tx, t.AccountID); err != nil {
+		t.ID = prevID
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		t.ID = prevID
+		return err
+	}
+	return nil
+}
+
+func createTransaction(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, t *models.Transaction) error {
 	if t.PayeeNormalized == "" {
 		t.PayeeNormalized = t.Payee
 	}
-	res, err := db.Exec(`
+	res, err := q.Exec(`
 		INSERT INTO transactions(
 			account_id, date, amount_cents, payee, payee_normalized, notes,
 			category_id, is_transfer, transfer_pair_id, is_reconciled,
@@ -124,7 +152,46 @@ func (db *DB) CreateTransaction(t *models.Transaction) error {
 }
 
 func (db *DB) UpdateTransaction(t *models.Transaction) error {
-	_, err := db.Exec(`
+	return updateTransaction(db, t)
+}
+
+func (db *DB) UpdateTransactionAndRecalc(t *models.Transaction) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var oldAccountID int64
+	hasOld := false
+	err = tx.QueryRow(`SELECT account_id FROM transactions WHERE id = ?`, t.ID).Scan(&oldAccountID)
+	if err == nil {
+		hasOld = true
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+
+	if err := updateTransaction(tx, t); err != nil {
+		return err
+	}
+	if err := recalcBalance(tx, t.AccountID); err != nil {
+		return err
+	}
+	if hasOld && oldAccountID != t.AccountID {
+		if err := recalcBalance(tx, oldAccountID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func updateTransaction(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, t *models.Transaction) error {
+	if t.PayeeNormalized == "" {
+		t.PayeeNormalized = t.Payee
+	}
+	_, err := q.Exec(`
 		UPDATE transactions SET
 			account_id = ?, date = ?, amount_cents = ?, payee = ?,
 			payee_normalized = ?, notes = ?, category_id = ?,
@@ -150,6 +217,33 @@ func (db *DB) UpdateTransaction(t *models.Transaction) error {
 func (db *DB) DeleteTransaction(id int64) error {
 	_, err := db.Exec(`DELETE FROM transactions WHERE id = ?`, id)
 	return err
+}
+
+func (db *DB) DeleteTransactionAndRecalc(id int64) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var accountID int64
+	hasRow := false
+	err = tx.QueryRow(`SELECT account_id FROM transactions WHERE id = ?`, id).Scan(&accountID)
+	if err == nil {
+		hasRow = true
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+
+	if _, err := tx.Exec(`DELETE FROM transactions WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if hasRow {
+		if err := recalcBalance(tx, accountID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // BulkInsert inserts a slice of transactions, skipping exact hash duplicates.
@@ -363,19 +457,21 @@ func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 	}()
 
 	// Fetch both rows
+	var keepAccountID int64
 	var keepHash, keepSource, keepNotes string
 	var keepCatID sql.NullInt64
 	if err = tx.QueryRow(
-		`SELECT import_hash, import_source, category_id, notes FROM transactions WHERE id = ?`, keepID,
-	).Scan(&keepHash, &keepSource, &keepCatID, &keepNotes); err != nil {
+		`SELECT account_id, import_hash, import_source, category_id, notes FROM transactions WHERE id = ?`, keepID,
+	).Scan(&keepAccountID, &keepHash, &keepSource, &keepCatID, &keepNotes); err != nil {
 		return fmt.Errorf("keep row: %w", err)
 	}
 
+	var deleteAccountID int64
 	var deleteHash, deleteSource, deleteNotes string
 	var deleteCatID sql.NullInt64
 	if err = tx.QueryRow(
-		`SELECT import_hash, import_source, category_id, notes FROM transactions WHERE id = ?`, deleteID,
-	).Scan(&deleteHash, &deleteSource, &deleteCatID, &deleteNotes); err != nil {
+		`SELECT account_id, import_hash, import_source, category_id, notes FROM transactions WHERE id = ?`, deleteID,
+	).Scan(&deleteAccountID, &deleteHash, &deleteSource, &deleteCatID, &deleteNotes); err != nil {
 		return fmt.Errorf("delete row: %w", err)
 	}
 
@@ -412,6 +508,15 @@ func (db *DB) MergeTransaction(keepID, deleteID int64) error {
 		WHERE id = ?
 	`, winningHash, winningSource, newCatID, newNotes, keepID); err != nil {
 		return err
+	}
+
+	if err = recalcBalance(tx, keepAccountID); err != nil {
+		return err
+	}
+	if deleteAccountID != keepAccountID {
+		if err = recalcBalance(tx, deleteAccountID); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()

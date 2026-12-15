@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-
 	"kino/internal/db"
 	"kino/internal/models"
 )
@@ -38,11 +36,7 @@ func (a *App) CreateTransaction(t models.Transaction) (models.Transaction, error
 	if err := a.requireDB(); err != nil {
 		return t, err
 	}
-	if err := a.db.CreateTransaction(&t); err != nil {
-		return t, err
-	}
-	// Keep account balance in sync.
-	if err := a.db.RecalcBalance(t.AccountID); err != nil {
+	if err := a.db.CreateTransactionAndRecalc(&t); err != nil {
 		return t, err
 	}
 	return t, nil
@@ -54,25 +48,7 @@ func (a *App) UpdateTransaction(t models.Transaction) error {
 	if err := a.requireDB(); err != nil {
 		return err
 	}
-	// Fetch old to know which account might need rebalancing.
-	old, err := a.db.GetTransaction(t.ID)
-	if err != nil {
-		// Can't determine old account; proceed and recalc the new account only.
-		old = nil
-	}
-	if err := a.db.UpdateTransaction(&t); err != nil {
-		return err
-	}
-	var errs []error
-	if err := a.db.RecalcBalance(t.AccountID); err != nil {
-		errs = append(errs, err)
-	}
-	if old != nil && old.AccountID != t.AccountID {
-		if err := a.db.RecalcBalance(old.AccountID); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
+	return a.db.UpdateTransactionAndRecalc(&t)
 }
 
 func (a *App) DeleteTransaction(id int64) error {
@@ -81,18 +57,5 @@ func (a *App) DeleteTransaction(id int64) error {
 	if err := a.requireDB(); err != nil {
 		return err
 	}
-	t, err := a.db.GetTransaction(id)
-	if err != nil {
-		// Can't determine account; proceed with deletion, skip recalc.
-		t = nil
-	}
-	if err := a.db.DeleteTransaction(id); err != nil {
-		return err
-	}
-	if t != nil {
-		if err := a.db.RecalcBalance(t.AccountID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return a.db.DeleteTransactionAndRecalc(id)
 }

@@ -397,3 +397,49 @@ func TestBulkImport_MergeKeepsTheFormatOfTheWinningHash(t *testing.T) {
 		})
 	}
 }
+
+func TestApp_ResolveDuplicate_AtomicWithBalanceRecalc(t *testing.T) {
+	installFailTrigger := func(t *testing.T, a *App) {
+		t.Helper()
+		_, err := a.db.Exec(`
+			CREATE TRIGGER fail_accounts_update
+			BEFORE UPDATE ON accounts
+			BEGIN
+				SELECT RAISE(ABORT, 'simulated recalc failure');
+			END;
+		`)
+		if err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+	}
+
+	for _, action := range []string{"delete_new", "merge"} {
+		t.Run(action+" rolls back on recalc failure", func(t *testing.T) {
+			a := newTestApp(t)
+			accID := insertTestAccount(t, a, "Checking")
+			keep, err := a.CreateTransaction(models.Transaction{
+				AccountID: accID, Date: mustDate(2025, 5, 10), AmountCents: -500,
+				Payee: "Shop", ImportHash: "csv-h", ImportSource: "csv",
+			})
+			if err != nil {
+				t.Fatalf("create keep: %v", err)
+			}
+			del, err := a.CreateTransaction(models.Transaction{
+				AccountID: accID, Date: mustDate(2025, 5, 10), AmountCents: -500,
+				Payee: "SHOP INC", ImportHash: "ofx-h", ImportSource: "ofx",
+			})
+			if err != nil {
+				t.Fatalf("create del: %v", err)
+			}
+			installFailTrigger(t, a)
+
+			if err := a.ResolveDuplicate(action, keep.ID, del.ID); err == nil {
+				t.Fatalf("ResolveDuplicate(%s) succeeded despite recalc abort", action)
+			}
+			stillThere, err := a.GetTransaction(del.ID)
+			if err != nil || stillThere == nil {
+				t.Fatalf("expected %s to roll back deletion of %d, got err=%v tx=%+v", action, del.ID, err, stillThere)
+			}
+		})
+	}
+}

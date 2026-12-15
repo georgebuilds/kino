@@ -325,6 +325,96 @@ func TestApp_UpdateTransaction_CrossAccount_RecalcsBothAccounts(t *testing.T) {
 	}
 }
 
+func TestApp_TransactionMutations_AtomicWithBalanceRecalc(t *testing.T) {
+	installFailTrigger := func(t *testing.T, a *App) {
+		t.Helper()
+		_, err := a.db.Exec(`
+			CREATE TRIGGER fail_accounts_update
+			BEFORE UPDATE ON accounts
+			BEGIN
+				SELECT RAISE(ABORT, 'simulated recalc failure');
+			END;
+		`)
+		if err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+	}
+
+	t.Run("CreateTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		installFailTrigger(t, a)
+
+		_, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "Grocery",
+		})
+		if err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		page, err := a.ListTransactions(db.TxFilter{AccountID: &accID})
+		if err != nil {
+			t.Fatalf("ListTransactions: %v", err)
+		}
+		if page.Total != 0 {
+			t.Fatalf("expected 0 transactions after rollback, got %d", page.Total)
+		}
+	})
+
+	t.Run("UpdateTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		tx, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "Original",
+		})
+		if err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+		installFailTrigger(t, a)
+
+		tx.Payee = "Mutated"
+		tx.AmountCents = -9999
+		if err := a.UpdateTransaction(tx); err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		got, err := a.GetTransaction(tx.ID)
+		if err != nil || got == nil {
+			t.Fatalf("GetTransaction: %v, %+v", err, got)
+		}
+		if got.Payee != "Original" || got.AmountCents != -2500 {
+			t.Fatalf("expected update rolled back, got %+v", got)
+		}
+	})
+
+	t.Run("DeleteTransaction rolls back on recalc failure", func(t *testing.T) {
+		a := newTestApp(t)
+		accID := insertTestAccount(t, a, "Checking")
+		tx, err := a.CreateTransaction(models.Transaction{
+			AccountID:   accID,
+			Date:        mustDate(2025, 5, 1),
+			AmountCents: -2500,
+			Payee:       "KeepMe",
+		})
+		if err != nil {
+			t.Fatalf("CreateTransaction: %v", err)
+		}
+		installFailTrigger(t, a)
+
+		if err := a.DeleteTransaction(tx.ID); err == nil {
+			t.Fatal("expected error when recalc trigger aborts")
+		}
+		got, err := a.GetTransaction(tx.ID)
+		if err != nil || got == nil {
+			t.Fatalf("expected delete rolled back, got err=%v tx=%+v", err, got)
+		}
+	})
+}
+
 func TestApp_UpdateCategory_RequireDB(t *testing.T) {
 	err := (&App{}).UpdateCategory(models.Category{})
 	if err == nil || !strings.Contains(err.Error(), "no file open") {

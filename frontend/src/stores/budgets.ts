@@ -27,8 +27,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  let seq = 0
+
   async function fetch() {
-    if (loading.value) return
+    const my = ++seq
     loading.value = true
     error.value   = null
     try {
@@ -36,12 +38,14 @@ export const useBudgetsStore = defineStore('budgets', () => {
         GetBudgetPage(year.value, month.value),
         ListBudgets(),
       ])
+      if (my !== seq) return
       page.value = pageData
       rawBudgets.value = budgets ?? []
     } catch (e: any) {
+      if (my !== seq) return
       error.value = e?.message ?? 'Failed to load budgets'
     } finally {
-      loading.value = false
+      if (my === seq) loading.value = false
     }
   }
 

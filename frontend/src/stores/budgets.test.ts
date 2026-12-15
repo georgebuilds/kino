@@ -60,4 +60,43 @@ describe('useBudgetsStore', () => {
     expect(raw?.rollsOver).toBe(true)
     expect(store.findRawById(999)).toBeNull()
   })
+
+  it('fetches new month even while an earlier request is in flight and ignores stale responses', async () => {
+    const store = useBudgetsStore()
+    store.year = 2025
+    store.month = 6
+
+    let resolveFirst!: (val: any) => void
+    const firstPage = new Promise(resolve => { resolveFirst = resolve })
+
+    mocks.GetBudgetPage
+      .mockReturnValueOnce(firstPage)
+      .mockResolvedValueOnce({
+        lines: [],
+        unbudgeted: [],
+        totalBudgetCents: 50000,
+        totalSpentCents: 12000,
+      })
+
+    const initialFetch = store.fetch()
+    const navFetch = store.prevMonth()
+
+    await navFetch
+    expect(store.year).toBe(2025)
+    expect(store.month).toBe(5)
+    expect(mocks.GetBudgetPage).toHaveBeenCalledTimes(2)
+    expect(mocks.GetBudgetPage).toHaveBeenLastCalledWith(2025, 5)
+    expect(store.page?.totalBudgetCents).toBe(50000)
+
+    // Stale first response resolves late and must not overwrite May's data.
+    resolveFirst({
+      lines: [],
+      unbudgeted: [],
+      totalBudgetCents: 99999,
+      totalSpentCents: 99999,
+    })
+    await initialFetch
+    expect(store.page?.totalBudgetCents).toBe(50000)
+    expect(store.loading).toBe(false)
+  })
 })

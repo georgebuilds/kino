@@ -149,6 +149,7 @@ async function refresh() {
 
 const originalLimit = txStore.filter.limit
 onMounted(() => {
+  txStore.resetFilter()
   txStore.filter.limit  = 10
   txStore.filter.offset = 0
   txStore.fetch()

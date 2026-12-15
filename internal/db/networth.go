@@ -32,10 +32,11 @@ var liabilityAccountTypes = map[string]bool{
 // GetNetWorthHistory returns monthly net-worth snapshots for the past `months`
 // calendar months (inclusive of the current month).
 //
-// Algorithm: we know each account's current balance (= sum of all its
-// transactions, maintained by RecalcBalance).  Working backwards, each prior
-// month's balance = next-month's balance − transactions that occurred in the
-// next month.
+// Algorithm: we know each account's current balance (= opening_balance_cents +
+// sum of all its transactions, maintained by RecalcBalance). Working backwards,
+// each prior month's balance = next-month's balance - transactions that
+// occurred in the next month, so opening_balance_cents is included once via
+// balance_cents and never double-counted.
 func (db *DB) GetNetWorthHistory(months int) ([]NetWorthPoint, error) {
 	return db.netWorthHistory(months, time.Now().UTC())
 }

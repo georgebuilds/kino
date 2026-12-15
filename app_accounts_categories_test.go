@@ -61,6 +61,61 @@ func TestApp_CreateUpdateDeleteAccount(t *testing.T) {
 	}
 }
 
+func TestApp_OpeningBalancePreservedAndEditable(t *testing.T) {
+	a := newTestApp(t)
+
+	acc, err := a.CreateAccount(models.Account{
+		Name:                "Checking",
+		Type:                models.AccountChecking,
+		OpeningBalanceCents: 100000,
+		Currency:            "USD",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	if acc.BalanceCents != 100000 || acc.OpeningBalanceCents != 100000 {
+		t.Fatalf("created account = (bal:%d, open:%d), want (100000, 100000)", acc.BalanceCents, acc.OpeningBalanceCents)
+	}
+
+	tx, err := a.CreateTransaction(models.Transaction{
+		AccountID:   acc.ID,
+		Date:        mustDate(2025, 5, 1),
+		AmountCents: -2500,
+		Payee:       "Grocery",
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction: %v", err)
+	}
+
+	list, err := a.ListAccounts()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListAccounts: %v, %+v", err, list)
+	}
+	if list[0].BalanceCents != 97500 {
+		t.Fatalf("BalanceCents after tx = %d, want 97500", list[0].BalanceCents)
+	}
+
+	// Edit opening balance -> BalanceCents recomputed atomically with existing tx.
+	acc.OpeningBalanceCents = 120000
+	if err := a.UpdateAccount(acc); err != nil {
+		t.Fatalf("UpdateAccount: %v", err)
+	}
+	list, _ = a.ListAccounts()
+	if list[0].OpeningBalanceCents != 120000 || list[0].BalanceCents != 117500 {
+		t.Fatalf("after opening balance edit = (open:%d, bal:%d), want (120000, 117500)",
+			list[0].OpeningBalanceCents, list[0].BalanceCents)
+	}
+
+	// Deleting the transaction returns BalanceCents to OpeningBalanceCents.
+	if err := a.DeleteTransaction(tx.ID); err != nil {
+		t.Fatalf("DeleteTransaction: %v", err)
+	}
+	list, _ = a.ListAccounts()
+	if list[0].BalanceCents != 120000 {
+		t.Fatalf("BalanceCents after tx delete = %d, want 120000", list[0].BalanceCents)
+	}
+}
+
 func TestApp_ListAccounts_RequireDB(t *testing.T) {
 	_, err := (&App{}).ListAccounts()
 	if err == nil || !strings.Contains(err.Error(), "no file open") {

@@ -254,3 +254,49 @@ func TestNetWorthHistory_EndOfMonthUsesConsecutiveMonths(t *testing.T) {
 		}
 	}
 }
+
+func TestGetNetWorthHistory_IncludesOpeningBalanceWithoutDoubleCounting(t *testing.T) {
+	d := newTestDB(t)
+	now := mustDate(2025, 3, 15)
+
+	checking := &models.Account{Name: "Checking", Type: models.AccountChecking, OpeningBalanceCents: 100000, Currency: "USD"}
+	card := &models.Account{Name: "Card", Type: models.AccountCreditCard, OpeningBalanceCents: -20000, Currency: "USD"}
+	if err := d.CreateAccount(checking); err != nil {
+		t.Fatalf("CreateAccount checking: %v", err)
+	}
+	if err := d.CreateAccount(card); err != nil {
+		t.Fatalf("CreateAccount card: %v", err)
+	}
+
+	txs := []models.Transaction{
+		{AccountID: checking.ID, Date: mustDate(2025, 1, 10), AmountCents: 20000, Payee: "Jan pay"},
+		{AccountID: checking.ID, Date: mustDate(2025, 2, 10), AmountCents: -5000, Payee: "Feb bill"},
+		{AccountID: checking.ID, Date: mustDate(2025, 3, 10), AmountCents: 10000, Payee: "Mar pay"},
+		{AccountID: card.ID, Date: mustDate(2025, 2, 12), AmountCents: -3000, Payee: "Feb charge"},
+	}
+	for i := range txs {
+		if err := d.CreateTransactionAndRecalc(&txs[i]); err != nil {
+			t.Fatalf("CreateTransactionAndRecalc %d: %v", i, err)
+		}
+	}
+
+	points, err := d.netWorthHistory(3, now)
+	if err != nil {
+		t.Fatalf("netWorthHistory: %v", err)
+	}
+
+	// Expected end-of-month balances (opening balance counted exactly once):
+	//   2025-01: assets = 100000 + 20000 = 120000, liab = -20000, nw = 100000
+	//   2025-02: assets = 120000 - 5000  = 115000, liab = -23000, nw = 92000
+	//   2025-03: assets = 115000 + 10000 = 125000, liab = -23000, nw = 102000
+	want := []NetWorthPoint{
+		{Month: "2025-01", Assets: 120000, Liabilities: -20000, NetWorth: 100000},
+		{Month: "2025-02", Assets: 115000, Liabilities: -23000, NetWorth: 92000},
+		{Month: "2025-03", Assets: 125000, Liabilities: -23000, NetWorth: 102000},
+	}
+	for i, w := range want {
+		if points[i] != w {
+			t.Errorf("points[%d] = %+v, want %+v", i, points[i], w)
+		}
+	}
+}

@@ -55,17 +55,18 @@ const (
 )
 
 type Account struct {
-	ID           int64       `json:"id"`
-	Name         string      `json:"name"`
-	Type         AccountType `json:"type"`
-	Institution  string      `json:"institution"`
-	BalanceCents int64       `json:"balanceCents"`
-	Currency     string      `json:"currency"`
-	IsHidden     bool        `json:"isHidden"`
-	SortOrder    int         `json:"sortOrder"`
-	LastSyncedAt *time.Time  `json:"lastSyncedAt"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
+	ID                  int64       `json:"id"`
+	Name                string      `json:"name"`
+	Type                AccountType `json:"type"`
+	Institution         string      `json:"institution"`
+	BalanceCents        int64       `json:"balanceCents"`
+	OpeningBalanceCents int64       `json:"openingBalanceCents"`
+	Currency            string      `json:"currency"`
+	IsHidden            bool        `json:"isHidden"`
+	SortOrder           int         `json:"sortOrder"`
+	LastSyncedAt        *time.Time  `json:"lastSyncedAt"`
+	CreatedAt           time.Time   `json:"createdAt"`
+	UpdatedAt           time.Time   `json:"updatedAt"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -556,6 +556,70 @@ export namespace models {
 	        this.sortOrder = source["sortOrder"];
 	    }
 	}
+	export class FeedbackDiagnostics {
+	    appVersion: string;
+	    buildType: string;
+	    os: string;
+	    arch: string;
+	    goVersion: string;
+	    wailsVersion: string;
+	    schemaVersion: number;
+	    fileOpen: boolean;
+	    theme: string;
+	    routeName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FeedbackDiagnostics(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appVersion = source["appVersion"];
+	        this.buildType = source["buildType"];
+	        this.os = source["os"];
+	        this.arch = source["arch"];
+	        this.goVersion = source["goVersion"];
+	        this.wailsVersion = source["wailsVersion"];
+	        this.schemaVersion = source["schemaVersion"];
+	        this.fileOpen = source["fileOpen"];
+	        this.theme = source["theme"];
+	        this.routeName = source["routeName"];
+	    }
+	}
+	export class FeedbackReceipt {
+	    reference: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FeedbackReceipt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reference = source["reference"];
+	    }
+	}
+	export class FeedbackSubmission {
+	    category: string;
+	    message: string;
+	    email: string;
+	    includeDiagnostics: boolean;
+	    theme: string;
+	    routeName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FeedbackSubmission(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.category = source["category"];
+	        this.message = source["message"];
+	        this.email = source["email"];
+	        this.includeDiagnostics = source["includeDiagnostics"];
+	        this.theme = source["theme"];
+	        this.routeName = source["routeName"];
+	    }
+	}
 	export class Transaction {
 	    id: number;
 	    accountId: number;

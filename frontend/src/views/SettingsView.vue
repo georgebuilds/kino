@@ -93,6 +93,20 @@
         <div v-if="updateStatus === 'error'" class="update-banner update-banner--error">
           <p class="text-body-sm">{{ updateError }}</p>
         </div>
+
+        <!-- Feedback -->
+        <div class="settings-row settings-row--spaced">
+          <div>
+            <p class="text-body" style="font-weight: 500;">Feedback</p>
+            <p class="text-body-sm" style="color: var(--color-text-secondary); margin-top: 2px;">
+              Report a bug or suggest an idea
+            </p>
+          </div>
+          <button class="btn btn--ghost btn--sm" @click="showFeedback = true">
+            <MessageSquare :size="14" />
+            Send feedback
+          </button>
+        </div>
       </div>
 
       <!-- Data file -->
@@ -295,6 +309,14 @@
       </div>
     </Teleport>
 
+    <!-- ── Feedback modal ─────────────────────────────────────────────────── -->
+    <FeedbackModal
+      v-if="showFeedback"
+      :theme="store.resolvedTheme()"
+      :route-name="String(route.name ?? '')"
+      @close="showFeedback = false"
+    />
+
     <!-- ── Category modal ─────────────────────────────────────────────────── -->
     <CategoryModal
       v-if="showModal"
@@ -312,8 +334,9 @@ import { ref, computed, onMounted, markRaw } from 'vue'
 import {
   Monitor, Sun, Moon, Cloud, FolderInput,
   Plus, Pencil, Trash2, Loader2, Lock,
-  RefreshCw, ArrowUpCircle, CheckCircle, Download,
+  RefreshCw, ArrowUpCircle, CheckCircle, Download, MessageSquare,
 } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
 import { useThemeStore } from '../stores/theme'
 import type { ThemePreference } from '../stores/theme'
 import { storeToRefs } from 'pinia'
@@ -324,6 +347,11 @@ import { useCategoriesStore } from '../stores/categories'
 import type { Category } from '../stores/categories'
 import { iconComponent } from '../utils/categoryIcons'
 import CategoryModal from '../components/ui/CategoryModal.vue'
+import FeedbackModal from '../components/ui/FeedbackModal.vue'
+
+// ── Feedback ──────────────────────────────────────────────────────────────────
+const route = useRoute()
+const showFeedback = ref(false)
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 const store = useThemeStore()
@@ -486,6 +514,11 @@ async function doDelete() {
 /* ── Existing settings styles ── */
 .settings-row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+}
+.settings-row--spaced {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
 }
 .theme-toggle {
   display: flex; background: var(--color-surface-2);

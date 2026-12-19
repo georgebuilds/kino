@@ -1,5 +1,11 @@
 # Activity Log
 
+## 2026-12-19
+
+- Added an opt-in [in-app feedback form and temporary relay](architecture.md): added `FeedbackModal.vue` (`useFeedbackForm.ts` and `FeedbackModal.test.ts`) opened from the Settings About card with category chips, a privacy warning, unchecked-by-default diagnostics with verbatim JSON preview, a static "Never included" list, optional reply email, inline receipt/error handling, and Copy report / Open email draft fallbacks.
+- Added Go feedback submission and allowlisted diagnostics in `app_feedback.go`, `app_feedback_test.go`, `internal/models/feedback.go`, and `db.SchemaVersion()` (`internal/db/db.go`), keeping `frontend/index.html` CSP unchanged and injecting `main.feedbackEndpoint` via `-ldflags` from `vars.KINO_FEEDBACK_URL` across all three OS builds in `.github/workflows/release.yml`.
+- Committed the temporary DigitalOcean Functions relay source (`ops/feedback/relay.cjs`) and zero-dependency `node:test` suite (`ops/feedback/relay.test.cjs`), wired into `.github/workflows/ci.yml`.
+
 ## 2026-12-15
 
 - Added [schema migration v2 (`accounts.opening_balance_cents`)](storage.md) with backfill from existing balances minus transaction sums, atomic balance recomputation in `CreateAccount`, `UpdateAccount`, and `recalcBalance`, editable opening balance in `AccountModal`, and backend-synced Pinia account updates while keeping `GetNetWorthHistory` anchored on `balance_cents` without double-counting.

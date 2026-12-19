@@ -82,6 +82,8 @@ jobs:
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      # Temporary feedback relay; empty disables sending in the built app.
+      KINO_FEEDBACK_URL: ${{ vars.KINO_FEEDBACK_URL }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -111,7 +113,7 @@ jobs:
       - name: Build kino.app (macOS arm64)
         run: |
           export PATH="$HOME/go/bin:$PATH"
-          wails build -platform darwin/arm64 -trimpath -ldflags "-s -w -X main.version=$VERSION"
+          wails build -platform darwin/arm64 -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.feedbackEndpoint=$KINO_FEEDBACK_URL"
 
       - name: Verify the bundle
         run: |
@@ -264,6 +266,8 @@ jobs:
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      # Temporary feedback relay; empty disables sending in the built app.
+      KINO_FEEDBACK_URL: ${{ vars.KINO_FEEDBACK_URL }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -300,7 +304,7 @@ jobs:
       - name: Build kino (linux/amd64)
         run: |
           export PATH="$HOME/go/bin:$PATH"
-          wails build -platform linux/amd64 -tags webkit2_41 -trimpath -ldflags "-s -w -X main.version=$VERSION"
+          wails build -platform linux/amd64 -tags webkit2_41 -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.feedbackEndpoint=$KINO_FEEDBACK_URL"
 
       - name: Verify the binary
         run: |
@@ -328,6 +332,8 @@ jobs:
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      # Temporary feedback relay; empty disables sending in the built app.
+      KINO_FEEDBACK_URL: ${{ vars.KINO_FEEDBACK_URL }}
     defaults:
       run:
         # Git Bash so the script reads identically to the unix jobs.
@@ -369,7 +375,7 @@ jobs:
       - name: Build kino.exe (windows/amd64)
         run: |
           export PATH="$USERPROFILE/go/bin:$PATH"
-          wails build -platform windows/amd64 -trimpath -ldflags "-s -w -X main.version=$VERSION"
+          wails build -platform windows/amd64 -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.feedbackEndpoint=$KINO_FEEDBACK_URL"
 
       - name: Verify the binary
         run: |

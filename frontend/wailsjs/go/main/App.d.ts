@@ -10,6 +10,8 @@ export function CheckForUpdate():Promise<main.UpdateInfo>;
 
 export function CloudFolderSuggestions():Promise<Array<main.CloudFolder>>;
 
+export function CollectFeedbackDiagnostics(arg1:string,arg2:string):Promise<models.FeedbackDiagnostics>;
+
 export function CreateAccount(arg1:models.Account):Promise<models.Account>;
 
 export function CreateBudget(arg1:models.Budget):Promise<models.Budget>;
@@ -44,6 +46,8 @@ export function GetNetWorthHistory(arg1:number):Promise<Array<db.NetWorthPoint>>
 
 export function GetTransaction(arg1:number):Promise<models.Transaction>;
 
+export function IsFeedbackConfigured():Promise<boolean>;
+
 export function ListAccounts():Promise<Array<models.Account>>;
 
 export function ListBudgets():Promise<Array<models.Budget>>;
@@ -61,6 +65,8 @@ export function PickAndImportCSV(arg1:number):Promise<main.ImportResult>;
 export function PickAndImportOFX(arg1:number):Promise<main.ImportResult>;
 
 export function ResolveDuplicate(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function SubmitFeedback(arg1:models.FeedbackSubmission):Promise<models.FeedbackReceipt>;
 
 export function UpdateAccount(arg1:models.Account):Promise<void>;
 

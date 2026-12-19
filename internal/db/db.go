@@ -100,6 +100,16 @@ func (db *DB) Checkpoint() error {
 	return nil
 }
 
+// SchemaVersion returns the applied schema version recorded in kino_meta.
+func (db *DB) SchemaVersion() (int, error) {
+	var version int
+	err := db.QueryRow(`SELECT CAST(value AS INTEGER) FROM kino_meta WHERE key = 'schema_version'`).Scan(&version)
+	if err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
 // migrate applies any outstanding schema migrations in order.
 // Each migration is idempotent; we track applied versions in kino_meta.
 func (db *DB) migrate() error {

@@ -255,3 +255,18 @@ func TestMigrateV1ToV2_BackfillsOpeningBalanceCents(t *testing.T) {
 		t.Fatalf("reopen account 1 = %+v, err=%v", acc1, err)
 	}
 }
+
+func TestSchemaVersion_ReportsLatestMigration(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "schema.kino"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+	got, err := d.SchemaVersion()
+	if err != nil {
+		t.Fatalf("SchemaVersion: %v", err)
+	}
+	if got != 2 {
+		t.Fatalf("SchemaVersion = %d, want 2", got)
+	}
+}

@@ -14,6 +14,10 @@ export function CloudFolderSuggestions() {
   return window['go']['main']['App']['CloudFolderSuggestions']();
 }
 
+export function CollectFeedbackDiagnostics(arg1, arg2) {
+  return window['go']['main']['App']['CollectFeedbackDiagnostics'](arg1, arg2);
+}
+
 export function CreateAccount(arg1) {
   return window['go']['main']['App']['CreateAccount'](arg1);
 }
@@ -82,6 +86,10 @@ export function GetTransaction(arg1) {
   return window['go']['main']['App']['GetTransaction'](arg1);
 }
 
+export function IsFeedbackConfigured() {
+  return window['go']['main']['App']['IsFeedbackConfigured']();
+}
+
 export function ListAccounts() {
   return window['go']['main']['App']['ListAccounts']();
 }
@@ -116,6 +124,10 @@ export function PickAndImportOFX(arg1) {
 
 export function ResolveDuplicate(arg1, arg2, arg3) {
   return window['go']['main']['App']['ResolveDuplicate'](arg1, arg2, arg3);
+}
+
+export function SubmitFeedback(arg1) {
+  return window['go']['main']['App']['SubmitFeedback'](arg1);
 }
 
 export function UpdateAccount(arg1) {

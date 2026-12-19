@@ -130,6 +130,11 @@ jobs:
         if: needs.knowledge.outputs.readme_only != 'true'
         run: npm ci
 
+      - name: Test feedback relay
+        if: needs.knowledge.outputs.readme_only != 'true'
+        working-directory: .
+        run: node --test ops/feedback/relay.test.cjs
+
       - name: Run unit tests with coverage
         if: needs.knowledge.outputs.readme_only != 'true'
         run: npm run test:coverage

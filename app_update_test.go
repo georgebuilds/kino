@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -127,6 +128,9 @@ func TestExtractZip_ExtractsFilesWithContent(t *testing.T) {
 }
 
 func TestExtractZip_PreservesExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX executable mode bits are unavailable on Windows")
+	}
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "update.zip")
 	makeZip(t, zipPath, map[string][]byte{

@@ -14,7 +14,7 @@ generated:
 
 ## Release Pipeline
 
-`.github/workflows/release.yml` runs on manual dispatch from main. It calls `.github/workflows/package.yml`, which also produces native artifacts in CI. Selected platforms must pass package verification before publication. Only the final job has write access to Releases. It publishes the archive and checksum sidecar for each selected platform at the dispatch commit.
+`.github/workflows/release.yml` runs on manual dispatch from main. It calls `.github/workflows/package.yml`, which also produces native artifacts in CI. Selected platforms must pass package verification before publication. Only the final job has write access to Releases. It runs `scripts/stage-release.sh` to verify and publish the archive and checksum sidecar for each selected platform at the dispatch commit. PR CI runs the same script in dry-run mode to check the downloads, default Markdown notes, custom notes, and rejection of a corrupt sidecar.
 
 | Target | Native runner | Archive contents |
 | --- | --- | --- |

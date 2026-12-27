@@ -72,9 +72,9 @@ jobs:
           fi
           matrix="$(jq -cn --arg mac "$BUILD_MAC" --arg linux "$BUILD_LINUX" --arg windows "$BUILD_WINDOWS" '
             {include: [
-              {enabled: $mac, platform: "mac", runner: "macos-15", suffix: "darwin-arm64.zip"},
-              {enabled: $linux, platform: "linux", runner: "ubuntu-24.04", suffix: "linux-amd64.tar.gz"},
-              {enabled: $windows, platform: "windows", runner: "windows-2025", suffix: "windows-amd64.zip"}
+              {enabled: $mac, platform: "mac", runner: "macos-15"},
+              {enabled: $linux, platform: "linux", runner: "ubuntu-24.04"},
+              {enabled: $windows, platform: "windows", runner: "windows-2025"}
             ] | map(select(.enabled == "true") | del(.enabled))}
           ')"
           if [[ "$(jq '.include | length' <<< "$matrix")" == 0 ]]; then
@@ -108,35 +108,14 @@ jobs:
       MATRIX: ${{ needs.prepare.outputs.matrix }}
       NOTES: ${{ inputs.notes }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Verify and publish selected archives
         run: |
-          tag="v$VERSION"
-          assets=()
-          body="Local-first personal finance desktop app."$'\n'
-          while IFS=$'\t' read -r platform suffix; do
-            archive="kino-$tag-$suffix"
-            folder="artifacts/$platform"
-            (cd "$folder" && sha256sum --strict --check "$archive.sha256")
-            assets+=("$folder/$archive" "$folder/$archive.sha256")
-            case "$platform" in
-              mac)
-                body+=$'\n## macOS (Apple Silicon)\n\n'
-                body+="Unzip `$archive` and drag the ad-hoc signed app into /Applications."$'\n'
-                body+='Before first launch, run `xattr -cr /Applications/kino.app`.'
-                ;;
-              linux)
-                body+=$'\n## Linux (x86_64)\n\n'
-                body+="Extract `$archive` and run `./kino`. Requires GTK 3 and WebKitGTK 4.1."
-                ;;
-              windows)
-                body+=$'\n## Windows (x64)\n\n'
-                body+="Unzip `$archive` and open `kino.exe`. Requires WebView2. Windows SmartScreen may prompt for the unsigned build."
-                ;;
-            esac
-            body+=$'\n'
-          done < <(jq -r '.include[] | [.platform, .suffix] | @tsv' <<< "$MATRIX")
-          test "${#assets[@]}" -ge 2
-          gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "$tag" --notes "${NOTES:-$body}"
+          platform_list="$(jq -er '.include[].platform' <<< "$MATRIX")"
+          mapfile -t platforms <<< "$platform_list"
+          bash scripts/stage-release.sh --publish "$VERSION" artifacts "${platforms[@]}"

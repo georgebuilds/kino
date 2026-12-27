@@ -173,3 +173,31 @@ jobs:
       runner: ${{ matrix.runner }}
       version: 0.2.9
       pilot: true
+
+  release-staging:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Verify release assembly without publishing
+        run: |
+          stage=(bash scripts/stage-release.sh --dry-run 0.2.9 artifacts)
+          notes="$("${stage[@]}" linux mac windows)"
+          grep -F 'Extract `kino-v0.2.9-linux-amd64.tar.gz` and run `./kino`.' <<< "$notes"
+          grep -F 'Unzip `kino-v0.2.9-darwin-arm64.zip`' <<< "$notes"
+          grep -F '`xattr -cr /Applications/kino.app`' <<< "$notes"
+          grep -F 'Unzip `kino-v0.2.9-windows-amd64.zip` and open `kino.exe`.' <<< "$notes"
+          notes="$(NOTES='Custom release notes' "${stage[@]}" mac)"
+          test "$notes" = 'Custom release notes'
+          printf 'corrupt sidecar\n' > artifacts/windows/kino-v0.2.9-windows-amd64.zip.sha256
+          if "${stage[@]}" linux mac windows; then
+            echo 'Release staging accepted a bad checksum.' >&2
+            exit 1
+          fi

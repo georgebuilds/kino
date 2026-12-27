@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"kino/internal/db"
 	"kino/internal/models"
 )
@@ -68,7 +70,7 @@ func TestCopyFileContents_MissingSource_Errors(t *testing.T) {
 }
 
 func TestSaveAndLoadLastFilePath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateProfileConfig(t)
 	const want = "/some/path/test.kino"
 	if err := saveLastFilePath(want); err != nil {
 		t.Fatalf("saveLastFilePath: %v", err)
@@ -94,7 +96,7 @@ func TestCloudFolderSuggestions_NoFoldersReturnsEmptySlice(t *testing.T) {
 }
 
 func TestOpenPath_NewFile_ReturnsOpenState(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // keep saveLastFilePath side-effect isolated
+	isolateProfileConfig(t)
 	a := &App{}
 	p := filepath.Join(t.TempDir(), "new.kino")
 	state, err := a.openPath(p, true)
@@ -117,7 +119,7 @@ func TestOpenPath_NewFile_ReturnsOpenState(t *testing.T) {
 }
 
 func TestMoveFileTo_PreservesRecentWALWrites(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // isolate saveLastFilePath
+	isolateProfileConfig(t)
 	srcDir := t.TempDir()
 	dstDir := t.TempDir()
 
@@ -213,16 +215,14 @@ func TestOpenPath_FailedSwitchKeepsCurrentDatabase(t *testing.T) {
 }
 
 func TestMoveFileTo_RejectsStaleSource(t *testing.T) {
-	configDir := t.TempDir()
-	t.Setenv("HOME", configDir)
-	t.Setenv("XDG_CONFIG_HOME", configDir)
+	isolateProfileConfig(t)
 	a := newTestApp(t)
 	source := a.db
 	newPath := filepath.Join(t.TempDir(), "current.kino")
 	if _, err := a.openPath(newPath, true); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { a.shutdown(nil) })
+	t.Cleanup(func() { a.ServiceShutdown() })
 
 	destination := filepath.Join(t.TempDir(), "destination.kino")
 	if _, err := a.moveFileTo(destination, source); err == nil {
@@ -237,17 +237,16 @@ func TestMoveFileTo_RejectsStaleSource(t *testing.T) {
 }
 
 func TestMoveFileTo_OccupiedDestinationPreservesBothLedgers(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	isolateProfileConfig(t)
 	a := newTestApp(t)
-	t.Cleanup(func() { a.shutdown(nil) })
+	t.Cleanup(func() { a.ServiceShutdown() })
 	insertTestAccount(t, a, "Source account")
 	previous := a.GetFileState()
 
 	destination := newTestApp(t)
 	insertTestAccount(t, destination, "Destination account")
 	path := destination.GetFileState().Path
-	destination.shutdown(nil)
+	destination.ServiceShutdown()
 
 	if _, err := a.moveFileTo(path, a.db); err == nil || !strings.Contains(err.Error(), "Choose a different filename") {
 		t.Fatalf("expected a destination collision message, got %v", err)
@@ -267,6 +266,93 @@ func TestMoveFileTo_OccupiedDestinationPreservesBothLedgers(t *testing.T) {
 	accounts, err = reopened.ListAccounts()
 	if err != nil || len(accounts) != 1 || accounts[0].Name != "Destination account" {
 		t.Fatalf("destination accounts = %v, err = %v", accounts, err)
+	}
+}
+
+func isolateProfileConfig(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+}
+
+func TestServiceStartupReopensProfileAndImportsStatements(t *testing.T) {
+	isolateProfileConfig(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Pilot # ledger é 100%.kino")
+	ledger := NewApp()
+	if _, err := ledger.openPath(path, true); err != nil {
+		t.Fatal(err)
+	}
+	id := insertTestAccount(t, ledger, "Fixture checking")
+	insertTestTx(t, ledger, id, mustDate(2025, 1, 1), 1000, nil)
+	if err := ledger.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+
+	profile := NewApp()
+	if err := profile.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profile.ServiceShutdown() })
+	if got := profile.GetFileState(); !got.IsOpen || got.IsNew || got.Path != path {
+		t.Fatalf("reopened file = %+v", got)
+	}
+	for _, fixture := range []struct {
+		name, text string
+		importFile func(int64, string) (ImportResult, error)
+	}{
+		{"Coffee # debit é.csv", "Date,Description,Amount\n2025-01-15,Fixture cafe,-4.95\n", profile.importCSVFromPath},
+		{"Payroll # credit é.qfx", `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>
+<BANKACCTFROM><ACCTID>fixture-checking</BANKACCTFROM>
+<BANKTRANLIST><STMTTRN><TRNTYPE>CREDIT
+<DTPOSTED>20250116120000<TRNAMT>20.00<FITID>fixture-payroll<NAME>Fixture payroll
+</STMTTRN></BANKTRANLIST>
+</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`, profile.importOFXFromPath},
+	} {
+		statement := filepath.Join(dir, fixture.name)
+		if err := os.WriteFile(statement, []byte(fixture.text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := fixture.importFile(id, statement)
+		if err != nil || result.Inserted != 1 || result.FileName != fixture.name {
+			t.Fatalf("first import of %s = %+v, err = %v", fixture.name, result, err)
+		}
+		result, err = fixture.importFile(id, statement)
+		if err != nil || result.Inserted != 0 || result.Skipped != 1 {
+			t.Fatalf("repeat import of %s = %+v, err = %v", fixture.name, result, err)
+		}
+	}
+	accounts, err := profile.ListAccounts()
+	if err != nil || len(accounts) != 1 || accounts[0].BalanceCents != 2505 {
+		t.Fatalf("account after imports = %+v, err = %v", accounts, err)
+	}
+}
+
+func TestServiceStartupDoesNotRecreateMissingProfile(t *testing.T) {
+	isolateProfileConfig(t)
+	missing := filepath.Join(t.TempDir(), "moved away.kino")
+	if err := saveLastFilePath(missing); err != nil {
+		t.Fatal(err)
+	}
+	profile := NewApp()
+	if err := profile.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profile.ServiceShutdown() })
+	if profile.GetFileState().IsOpen {
+		t.Fatal("a missing MRU profile appeared open")
+	}
+	if _, err := profile.openPath(missing, false); err == nil {
+		t.Fatal("opening a missing file did not fail")
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("opening an existing profile created a missing file: %v", err)
 	}
 }
 

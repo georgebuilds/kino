@@ -5,8 +5,8 @@ import {
   CreateAccount,
   UpdateAccount,
   DeleteAccount,
-} from '../../wailsjs/go/main/App'
-import type { models } from '../../wailsjs/go/models'
+} from '../../bindings/kino/app'
+import type * as models from '../../bindings/kino/internal/models/models'
 
 export type Account = models.Account
 

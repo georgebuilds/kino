@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useThemeStore } from './stores/theme'
 import AppShell from './components/layout/AppShell.vue'
 import SetupView from './views/SetupView.vue'
-import { GetFileState } from '../wailsjs/go/main/App'
+import { GetFileState } from '../bindings/kino/app'
 
 useThemeStore()
 

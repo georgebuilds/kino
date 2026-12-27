@@ -233,8 +233,8 @@ import {
   X, FileText, Landmark, Loader2, ChevronRight, ChevronLeft,
   AlertTriangle, ArrowRight, Copy, Trash2, GitMerge,
 } from 'lucide-vue-next'
-import { PickAndImportCSV, PickAndImportOFX, ResolveDuplicate } from '../../../wailsjs/go/main/App'
-import type { main } from '../../../wailsjs/go/models'
+import { PickAndImportCSV, PickAndImportOFX, ResolveDuplicate } from '../../../bindings/kino/app'
+import type * as main from '../../../bindings/kino/models'
 import type { Account } from '../../stores/accounts'
 import { useFocusTrap } from './useFocusTrap'
 

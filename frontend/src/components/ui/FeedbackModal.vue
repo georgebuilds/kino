@@ -161,9 +161,9 @@ import {
   useFeedbackForm,
   type FeedbackApi,
 } from './useFeedbackForm'
-import { IsFeedbackConfigured, CollectFeedbackDiagnostics, SubmitFeedback } from '../../../wailsjs/go/main/App'
-import { BrowserOpenURL, ClipboardSetText } from '../../../wailsjs/runtime/runtime'
-import { models } from '../../../wailsjs/go/models'
+import { IsFeedbackConfigured, CollectFeedbackDiagnostics, SubmitFeedback } from '../../../bindings/kino/app'
+import { Browser, Clipboard, System } from '@wailsio/runtime'
+import { FeedbackSubmission } from '../../../bindings/kino/internal/models/models'
 
 const props = defineProps<{ theme: string; routeName: string; api?: FeedbackApi }>()
 defineEmits<{ close: [] }>()
@@ -171,12 +171,15 @@ defineEmits<{ close: [] }>()
 const wailsApi: FeedbackApi = {
   isConfigured: () => IsFeedbackConfigured(),
   collect: (theme, routeName) => CollectFeedbackDiagnostics(theme, routeName),
-  submit: req => SubmitFeedback(models.FeedbackSubmission.createFrom(req)),
+  submit: req => SubmitFeedback(new FeedbackSubmission(req)),
   copyText: async text => {
-    try {
-      if (await ClipboardSetText(text)) return true
-    } catch {
-      // Fall through to the browser clipboard (e.g. wails dev in a browser).
+    if (System.IsDesktop()) {
+      try {
+        await Clipboard.SetText(text)
+        return true
+      } catch {
+        // Try the web clipboard if the native write failed.
+      }
     }
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text)
@@ -184,7 +187,7 @@ const wailsApi: FeedbackApi = {
     }
     return false
   },
-  openUrl: url => BrowserOpenURL(url),
+  openUrl: url => Browser.OpenURL(url),
 }
 
 const modalRef = ref<HTMLElement | null>(null)

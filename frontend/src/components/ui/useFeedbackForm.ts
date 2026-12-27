@@ -46,7 +46,7 @@ export interface FeedbackApi {
   collect(theme: string, routeName: string): Promise<FeedbackDiagnostics>
   submit(req: FeedbackSubmissionPayload): Promise<{ reference: string } | null>
   copyText(text: string): Promise<boolean>
-  openUrl(url: string): void
+  openUrl(url: string): void | Promise<void>
 }
 
 /**
@@ -197,7 +197,11 @@ export function useFeedbackForm(api: FeedbackApi, context: () => { theme: string
 
   async function openEmailDraft() {
     notice.value = null
-    api.openUrl(buildMailtoUrl(subjectFor(category.value), await reportText()))
+    try {
+      await api.openUrl(buildMailtoUrl(subjectFor(category.value), await reportText()))
+    } catch {
+      notice.value = 'Kino could not open an email draft. You can copy the report instead.'
+    }
   }
 
   return {

@@ -5,3 +5,5 @@ frontend/coverage
 /kino
 coverage.txt
 orca.yaml
+/release/
+/kino_windows_*.syso

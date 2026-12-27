@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -127,6 +128,9 @@ func TestExtractZip_ExtractsFilesWithContent(t *testing.T) {
 }
 
 func TestExtractZip_PreservesExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX executable mode bits are unavailable on Windows")
+	}
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "update.zip")
 	makeZip(t, zipPath, map[string][]byte{
@@ -357,5 +361,15 @@ func TestMacOSRelaunchCommand_UsesNewInstanceFlag(t *testing.T) {
 		if cmd.Args[i] != want[i] {
 			t.Errorf("cmd.Args[%d] = %q, want %q", i, cmd.Args[i], want[i])
 		}
+	}
+}
+
+func TestApplyUpdateRejectsOverlappingInstall(t *testing.T) {
+	app := NewApp()
+	app.updateMu.Lock()
+	defer app.updateMu.Unlock()
+
+	if err := app.ApplyUpdate(); err == nil || !strings.Contains(err.Error(), "already in progress") {
+		t.Fatalf("overlapping install error = %v", err)
 	}
 }

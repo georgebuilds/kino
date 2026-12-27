@@ -105,8 +105,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { ChevronLeft, ChevronRight, GitMerge } from 'lucide-vue-next'
 import SankeyDiagram from '../components/ui/SankeyDiagram.vue'
-import { GetCashFlow } from '../../wailsjs/go/main/App'
-import type { main } from '../../wailsjs/go/models'
+import { GetCashFlow } from '../../bindings/kino/app'
+import type * as main from '../../bindings/kino/models'
 
 type CashFlow = main.CashFlow
 

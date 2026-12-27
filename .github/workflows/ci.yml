@@ -62,11 +62,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install Wails system deps (Linux)
+      - name: Install GTK 3 and WebKitGTK 4.1
         if: needs.knowledge.outputs.readme_only != 'true'
-        # Wails v2 links against gtk3 + webkit2gtk on Linux; ubuntu-latest
-        # (24.04) ships libwebkit2gtk-4.1-dev, which Wails supports via the
-        # webkit2_41 build tag.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -84,15 +81,15 @@ jobs:
 
       - name: Vet
         if: needs.knowledge.outputs.readme_only != 'true'
-        run: go vet -tags webkit2_41 ./...
+        run: go vet -tags gtk3 ./...
 
       - name: Build
         if: needs.knowledge.outputs.readme_only != 'true'
-        run: go build -tags webkit2_41 ./...
+        run: go build -tags production,gtk3 ./...
 
       - name: Test
         if: needs.knowledge.outputs.readme_only != 'true'
-        run: go test -race -count=1 -coverprofile=coverage.txt -covermode=atomic -tags webkit2_41 ./...
+        run: go test -race -count=1 -coverprofile=coverage.txt -covermode=atomic -tags gtk3 ./...
 
       - name: Upload coverage to Codecov
         if: needs.knowledge.outputs.readme_only != 'true'
@@ -156,3 +153,51 @@ jobs:
         if: needs.knowledge.outputs.readme_only == 'true'
         working-directory: .
         run: test "${{ needs.knowledge.result }}" = success
+
+  desktop:
+    needs: knowledge
+    if: needs.knowledge.outputs.readme_only != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: mac
+            runner: macos-15
+          - platform: windows
+            runner: windows-2025
+    uses: ./.github/workflows/package.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      version: 0.2.9
+      pilot: true
+
+  release-staging:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Verify release assembly without publishing
+        run: |
+          stage=(bash scripts/stage-release.sh --dry-run 0.2.9 artifacts)
+          notes="$("${stage[@]}" linux mac windows)"
+          grep -F 'Extract `kino-v0.2.9-linux-amd64.tar.gz` and run `./kino`.' <<< "$notes"
+          grep -F 'Unzip `kino-v0.2.9-darwin-arm64.zip`' <<< "$notes"
+          grep -F '`xattr -cr /Applications/kino.app`' <<< "$notes"
+          grep -F 'Unzip `kino-v0.2.9-windows-amd64.zip` and open `kino.exe`.' <<< "$notes"
+          notes="$(NOTES='Custom release notes' "${stage[@]}" mac)"
+          test "$notes" = 'Custom release notes'
+          printf 'corrupt sidecar\n' > artifacts/windows/kino-v0.2.9-windows-amd64.zip.sha256
+          if "${stage[@]}" linux mac windows; then
+            echo 'Release staging accepted a bad checksum.' >&2
+            exit 1
+          fi

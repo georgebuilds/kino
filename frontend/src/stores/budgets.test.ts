@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   DeleteBudget: vi.fn(),
 }))
 
-vi.mock('../../wailsjs/go/main/App', () => mocks)
+vi.mock('../../bindings/kino/app', () => mocks)
 
 import { useBudgetsStore } from './budgets'
 

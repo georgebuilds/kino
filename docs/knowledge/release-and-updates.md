@@ -12,15 +12,19 @@ generated:
 
 `kino` ships desktop binaries through GitHub Actions (`.github/workflows/release.yml`), verifies downloads inside the in-app updater (`app_update.go`), and publishes its static landing site from `landing/` via `.github/workflows/pages.yml`.
 
-## Release Pipeline (`.github/workflows/release.yml`)
+## Release Pipeline
 
-- **Least-privilege permissions:** Workflow top-level permissions are `contents: read`; only the final `release` job requests `contents: write` to create the GitHub Release and upload artifacts.
-- **Aligned toolchains:** All platform build jobs pin Go via `go.mod` (`1.26.0`), Node `22`, and Wails CLI `v2.17.1` (matching `github.com/wailsapp/wails/v2` in `go.mod`).
-- **Platform builds:**
-  - **macOS (`macos-15`, `darwin/arm64`):** Built with `wails build`, archived via `ditto`, and paired with a `.sha256` file. When `sign_mac` is enabled (the default), the workflow attempts Developer ID signing (`--options runtime --timestamp`), notarization via `notarytool`, and stapling via `stapler`; if `sign_mac` is `false` or any signing or notarization step fails (for example, missing secrets, an expired certificate, or an inactive Apple Developer membership), it falls back to ad-hoc signing (`codesign --force --deep --sign -`), outputs `mac_signed=false`, and includes `xattr -cr /Applications/kino.app` instructions in the release notes.
-  - **Linux (`ubuntu-24.04`, `linux/amd64`):** Built against `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` with `-tags webkit2_41`, archived as `.tar.gz`, and paired with a `.sha256` file.
-  - **Windows (`windows-2022`, `windows/amd64`):** Built with `wails build`, zipped with `7z`, and paired with a `.sha256` file.
-- **Empty-release guard:** Before creating a GitHub Release, the `release` job checks that every succeeded platform job produced files under `artifacts/<platform>/` and aborts instead of publishing a release with zero assets.
+`.github/workflows/release.yml` runs on manual dispatch from main. It calls `.github/workflows/package.yml`, which also produces native artifacts in CI. Selected platforms must pass package verification before publication. Only the final job has write access to Releases. It runs `scripts/stage-release.sh` to verify and publish the archive and checksum sidecar for each selected platform at the dispatch commit. PR CI runs the same script in dry-run mode to check the downloads, default Markdown notes, custom notes, and rejection of a corrupt sidecar.
+
+| Target | Native runner | Archive contents |
+| --- | --- | --- |
+| macOS arm64 | `macos-15` | `kino.app` in `kino-vVERSION-darwin-arm64.zip` |
+| Linux amd64 | `ubuntu-24.04` | `kino` in `kino-vVERSION-linux-amd64.tar.gz` |
+| Windows amd64 | `windows-2025` | `kino.exe` in `kino-vVERSION-windows-amd64.zip` |
+
+The package workflow uses Go 1.26.12, Node 22, and the Wails generator pinned by `go.mod`. Linux links GTK 3 and WebKitGTK 4.1 using `-tags gtk3`. macOS sets Monterey (12.0) in the plist and the Mach-O deployment target, ad-hoc signs the bundle, and archives it with `ditto`. The release notes include the Gatekeeper quarantine removal command. Windows generates native resources and ships an unsigned GUI executable with a checksum sidecar.
+
+The CI matrix also builds with Go 1.27.5 after archiving the Go 1.26 packages. Go 1.27 requires macOS 13 or later. [Go 1.27 release notes](https://go.dev/doc/go1.27#ports)
 
 ## In-App Auto-Updater (`app_update.go`)
 
@@ -29,7 +33,7 @@ generated:
   1. Downloads the release `.zip` archive to a temporary directory.
   2. Fetches the matching `.sha256` checksum asset (`fetchAndVerifySHA256`), validates filename agreement and 32-byte digest with constant-time comparison, and aborts before extraction on any mismatch.
   3. Extracts the archive with `extractZip`, rejecting path traversal, files over 200 MB, and any symlink entry (`f.Mode()&os.ModeSymlink != 0`).
-  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle (satisfied by both Developer ID and ad-hoc signatures) before staging with `ditto`, atomically swapping the installed `.app`, and relaunching with `open -n -a <appBundle>` prior to quitting so macOS LaunchServices starts a fresh instance.
+  4. Runs `/usr/bin/codesign --verify --deep --strict` on the extracted `kino.app` bundle (satisfied by both Developer ID and ad-hoc signatures) before using `ditto` and staging the old and new bundles in a private sibling directory for same-filesystem rename and rollback, and relaunching with `open -n -a <appBundle>` prior to quitting so macOS LaunchServices starts a fresh instance.
 
 ## Static Landing Site and CI Hygiene
 
@@ -41,4 +45,5 @@ generated:
 ## Related
 
 - [Architecture](architecture.md)
+- [Wails migration checklist](wails-migration.md)
 - [Storage and Budget Math](storage.md)

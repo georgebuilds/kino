@@ -17,8 +17,8 @@ for tmp_dir in "$REPO_ROOT"/frontend/.node_modules.tmp.*; do
 done
 
 # Remove worktree-local Wails / Go build outputs.
-rm -rf -- "$REPO_ROOT/build/bin"
-rm -f -- "$REPO_ROOT/kino" "$REPO_ROOT/kino.exe"
+rm -rf -- "$REPO_ROOT/build/bin" "$REPO_ROOT/release"
+rm -f -- "$REPO_ROOT/kino" "$REPO_ROOT/kino.exe" "$REPO_ROOT"/kino_windows_*.syso
 
 # Remove worktree-local test coverage artifacts.
 rm -f -- "$REPO_ROOT/coverage.txt" "$REPO_ROOT/coverage.html"

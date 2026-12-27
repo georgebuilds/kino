@@ -23,7 +23,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { models } from '../../../wailsjs/go/models'
+import type * as models from '../../../bindings/kino/internal/models/models'
 import { iconComponent } from '../../utils/categoryIcons'
 import { formatTransactionDate } from '../../utils/dates'
 

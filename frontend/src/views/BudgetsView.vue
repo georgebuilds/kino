@@ -224,9 +224,10 @@ import {
   PiggyBank, TrendingUp, ArrowLeftRight, Tag,
 } from 'lucide-vue-next'
 import BudgetModal from '../components/ui/BudgetModal.vue'
+import type { BudgetSavePayload } from '../components/ui/BudgetModal.vue'
 import { useBudgetsStore }     from '../stores/budgets'
 import { useCategoriesStore }  from '../stores/categories'
-import type { Budget, BudgetLine, UnbudgetedLine } from '../stores/budgets'
+import type { BudgetLine, UnbudgetedLine } from '../stores/budgets'
 import { formatMoney } from '../utils/currency'
 import { localCalendarDate, toRfc3339Date } from '../utils/dates'
 
@@ -334,7 +335,7 @@ const editRawBudget = computed(() =>
   editTarget.value ? store.findRawById(editTarget.value.id) : null
 )
 
-async function onSaved(payload: { categoryId: number; amountCents: number; period: string; rollsOver: boolean }) {
+async function onSaved(payload: BudgetSavePayload) {
   const today = localCalendarDate(new Date())
 
   if (editTarget.value) {
@@ -346,8 +347,8 @@ async function onSaved(payload: { categoryId: number; amountCents: number; perio
       period:      payload.period,
       rollsOver:   payload.rollsOver,
       startDate:   toRfc3339Date(String(existing?.startDate || today)),
-      endDate:     existing?.endDate ? toRfc3339Date(String(existing.endDate)) : existing?.endDate,
-    } as Budget)
+      endDate:     existing?.endDate ? toRfc3339Date(existing.endDate) : null,
+    })
   } else {
     const viewedStart = `${String(store.year).padStart(4, '0')}-${String(store.month).padStart(2, '0')}-01`
     await store.create({
@@ -356,7 +357,7 @@ async function onSaved(payload: { categoryId: number; amountCents: number; perio
       period:      payload.period,
       rollsOver:   payload.rollsOver,
       startDate:   toRfc3339Date(viewedStart),
-      endDate:     undefined,
+      endDate:     null,
     })
   }
   closeModal()

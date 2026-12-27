@@ -65,7 +65,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { FilePlus, FolderOpen, Cloud, Check } from 'lucide-vue-next'
-import { CreateFile, OpenFile, CloudFolderSuggestions } from '../../wailsjs/go/main/App'
+import { CreateFile, OpenFile, CloudFolderSuggestions } from '../../bindings/kino/app'
 import KinoMark from '../components/ui/KinoMark.vue'
 import { formatErrorMessage } from '../utils/modal'
 

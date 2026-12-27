@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import { computed, markRaw } from 'vue'
 import { Building2, PiggyBank, TrendingUp, Bitcoin, CreditCard, Banknote, HelpCircle } from 'lucide-vue-next'
-import type { models } from '../../../wailsjs/go/models'
+import type * as models from '../../../bindings/kino/internal/models/models'
 
 type Account = models.Account
 

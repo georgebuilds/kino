@@ -2,14 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-vi.mock('../../../wailsjs/go/main/App', () => ({
+vi.mock('../../../bindings/kino/app', () => ({
   IsFeedbackConfigured: vi.fn(),
   CollectFeedbackDiagnostics: vi.fn(),
   SubmitFeedback: vi.fn(),
 }))
-vi.mock('../../../wailsjs/runtime/runtime', () => ({
-  BrowserOpenURL: vi.fn(),
-  ClipboardSetText: vi.fn(),
+vi.mock('@wailsio/runtime', () => ({
+  Browser: { OpenURL: vi.fn() },
+  Clipboard: { SetText: vi.fn() },
+  System: { IsDesktop: vi.fn() },
 }))
 
 import FeedbackModal from './FeedbackModal.vue'
@@ -29,7 +30,7 @@ const diagnostics: FeedbackDiagnostics = {
   os: 'darwin',
   arch: 'arm64',
   goVersion: 'go1.26.0',
-  wailsVersion: 'v2.17.1',
+  wailsVersion: 'v3.2.0',
   schemaVersion: 2,
   fileOpen: true,
   theme: 'dark',
@@ -42,7 +43,7 @@ const goPrettyJson = `{
   "os": "darwin",
   "arch": "arm64",
   "goVersion": "go1.26.0",
-  "wailsVersion": "v2.17.1",
+  "wailsVersion": "v3.2.0",
   "schemaVersion": 2,
   "fileOpen": true,
   "theme": "dark",
@@ -259,6 +260,14 @@ describe('useFeedbackForm', () => {
     expect(form.canSend.value).toBe(false)
     await form.openEmailDraft()
     expect(await form.copyReport()).toBe(true)
+  })
+
+  it('keeps the draft when the desktop browser call rejects', async () => {
+    const form = useFeedbackForm(makeApi({ openUrl: vi.fn().mockRejectedValue(new Error('no mail handler')) }), context)
+    form.message.value = 'Keep this draft'
+    await form.openEmailDraft()
+    expect(form.notice.value).toContain('could not open an email draft')
+    expect(form.message.value).toBe('Keep this draft')
   })
 })
 

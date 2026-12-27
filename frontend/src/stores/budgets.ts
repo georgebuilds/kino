@@ -6,8 +6,9 @@ import {
   CreateBudget,
   UpdateBudget,
   DeleteBudget,
-} from '../../wailsjs/go/main/App'
-import type { main, models } from '../../wailsjs/go/models'
+} from '../../bindings/kino/app'
+import type * as main from '../../bindings/kino/models'
+import type * as models from '../../bindings/kino/internal/models/models'
 
 export type BudgetPage      = main.BudgetPage
 export type BudgetLine      = main.BudgetLine
@@ -65,7 +66,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await fetch()
   }
 
-  async function create(b: Omit<Budget, 'id' | 'convertValues'>) {
+  async function create(b: Omit<Budget, 'id'>) {
     const created = await CreateBudget(b as Budget)
     await fetch() // refetch so progress is correct
     return created

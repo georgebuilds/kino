@@ -140,11 +140,15 @@ func TestOpen_NewFilePermissions0600(t *testing.T) {
 }
 
 func TestOpen_PathWithSpecialURICharacters(t *testing.T) {
-	sub := filepath.Join(t.TempDir(), "folder#1?draft%20dir")
+	folder, filename := "folder#1?draft%20dir", "finances#2026?v=1.kino"
+	if runtime.GOOS == "windows" {
+		folder, filename = "folder#1%20dir", "finances#2026 v=1.kino"
+	}
+	sub := filepath.Join(t.TempDir(), folder)
 	if err := os.MkdirAll(sub, 0700); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	p := filepath.Join(sub, "finances#2026?v=1.kino")
+	p := filepath.Join(sub, filename)
 	d, err := Open(p)
 	if err != nil {
 		t.Fatalf("Open(%q): %v", p, err)
@@ -172,6 +176,9 @@ func TestMigrateV1ToV2_BackfillsOpeningBalanceCents(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "legacy-v1.kino")
 
 	// Seed a real v1 database (without opening_balance_cents on accounts).
+	if err := os.WriteFile(p, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := sql.Open("sqlite", sqliteDSN(p))
 	if err != nil {
 		t.Fatalf("sql.Open v1: %v", err)
@@ -207,8 +214,8 @@ func TestMigrateV1ToV2_BackfillsOpeningBalanceCents(t *testing.T) {
 		t.Fatalf("close v1: %v", err)
 	}
 
-	// Open with db.Open -> runs migration v2.
-	d, err := Open(p)
+	// Reopen through the existing-file path used by the desktop.
+	d, err := OpenExisting(p)
 	if err != nil {
 		t.Fatalf("Open(v1 -> v2): %v", err)
 	}

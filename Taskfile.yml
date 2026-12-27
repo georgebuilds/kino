@@ -1,0 +1,27 @@
+version: '3'
+
+vars:
+  KINO_BIN: 'build/bin/kino{{if eq OS "windows"}}.exe{{end}}'
+env:
+  KINO_DEV_PORT: '{{.WAILS_VITE_PORT | default "34115"}}'
+  KINO_BUILD_VERSION: '{{.VERSION | default "0.0.0"}}'
+
+tasks:
+  build:
+    cmds:
+      - npm --prefix frontend run build
+      - bash scripts/build-desktop.sh "$KINO_BUILD_VERSION"
+
+  dev:prepare:
+    cmds:
+      - bash scripts/generate-bindings.sh
+      - go build -tags gtk3 -o {{.KINO_BIN}} .
+
+  common:dev:frontend:
+    dir: frontend
+    cmds:
+      - npm run dev -- --port "$KINO_DEV_PORT" --strictPort
+
+  run:
+    cmds:
+      - ./{{.KINO_BIN}}

@@ -8,7 +8,7 @@ A local-first personal finance desktop app built with Go, Vue 3, and Wails v3.
 
 Prebuilt binaries are published on [GitHub Releases](https://github.com/georgebuilds/kino/releases/latest) with SHA-256 checksums beside every asset:
 
-- **macOS (Apple Silicon, arm64):** Download `kino-<version>-darwin-arm64.zip`, unzip, and drag `kino.app` into `/Applications`. The [v0.2.8 build](https://github.com/georgebuilds/kino/releases/tag/v0.2.8) is ad-hoc signed. Before first launch, run `xattr -cr /Applications/kino.app`.
+- **macOS 12 or later (Apple Silicon, arm64):** Download `kino-<version>-darwin-arm64.zip`, unzip, and drag `kino.app` into `/Applications`. The [v0.2.9 build](https://github.com/georgebuilds/kino/releases/tag/v0.2.9) is ad-hoc signed. Before first launch, run `xattr -cr /Applications/kino.app`.
 - **Linux (x86_64):** Download `kino-<version>-linux-amd64.tar.gz`, extract, and run `./kino`. Requires `libgtk-3` and `libwebkit2gtk-4.1` (Ubuntu 24.04 / Debian 13+).
 - **Windows (x64):** Download `kino-<version>-windows-amd64.zip`, unzip, and run `kino.exe`. Requires WebView2. SmartScreen may warn about the unsigned executable.
 

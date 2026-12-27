@@ -10,6 +10,7 @@ vi.mock('../../../bindings/kino/app', () => ({
 vi.mock('@wailsio/runtime', () => ({
   Browser: { OpenURL: vi.fn() },
   Clipboard: { SetText: vi.fn() },
+  System: { IsDesktop: vi.fn() },
 }))
 
 import FeedbackModal from './FeedbackModal.vue'

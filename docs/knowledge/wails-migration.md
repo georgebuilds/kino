@@ -17,6 +17,8 @@ generated:
 5. Run native paths against temporary profiles, including an earlier schema, an already-initialized profile, a missing MRU path and names containing spaces, Unicode and URI characters valid for the host. Open, close, reopen and move the fixture. Confirm CSV and OFX/QFX imports and duplicate handling. Exercise frontend forms in a real browser against the generated bridge and confirm desktop-only behavior in the native WebView.
 6. For Degu, repeat the package comparison against its releases and cover independent roots opening side by side, activation of an existing window for the same root, and CLI use beside the desktop build. Verify media loads with embedded assets and the native file and URL APIs on each system. Carry over the packaging and generation checks, then design Degu-specific SQLite and media fixtures.
 
+Kino’s Chromium test found that the Wails server’s clipboard call can resolve while the browser clipboard stays empty. Kino selects the Wails clipboard in desktop mode and the Web Clipboard API in browser mode. The test reads the clipboard after copying a report.
+
 ## Dependency trials
 
 Kino main at `38388af2251a26acf8b5f72783cf8174a79d3538` used Wails 2.17.1, VueUse 14.3.0, Babel types 7.29.17, Pinia 3.0.4, Vue Router 5.0.7, TypeScript 6.0.3 and `vue-tsc` 3.2.9.

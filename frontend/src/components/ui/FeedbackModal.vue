@@ -162,7 +162,7 @@ import {
   type FeedbackApi,
 } from './useFeedbackForm'
 import { IsFeedbackConfigured, CollectFeedbackDiagnostics, SubmitFeedback } from '../../../bindings/kino/app'
-import { Browser, Clipboard } from '@wailsio/runtime'
+import { Browser, Clipboard, System } from '@wailsio/runtime'
 import { FeedbackSubmission } from '../../../bindings/kino/internal/models/models'
 
 const props = defineProps<{ theme: string; routeName: string; api?: FeedbackApi }>()
@@ -173,11 +173,13 @@ const wailsApi: FeedbackApi = {
   collect: (theme, routeName) => CollectFeedbackDiagnostics(theme, routeName),
   submit: req => SubmitFeedback(new FeedbackSubmission(req)),
   copyText: async text => {
-    try {
-      await Clipboard.SetText(text)
-      return true
-    } catch {
-      // Fall through to the browser clipboard (e.g. wails dev in a browser).
+    if (System.IsDesktop()) {
+      try {
+        await Clipboard.SetText(text)
+        return true
+      } catch {
+        // Try the web clipboard if the native write failed.
+      }
     }
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text)

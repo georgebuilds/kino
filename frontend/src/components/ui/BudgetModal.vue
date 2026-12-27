@@ -40,9 +40,9 @@
               v-model="form.period"
               class="field__input field__select"
             >
-              <option value="monthly">Monthly</option>
-              <option value="weekly">Weekly</option>
-              <option value="annual">Annual</option>
+              <option :value="BudgetPeriod.BudgetMonthly">Monthly</option>
+              <option :value="BudgetPeriod.BudgetWeekly">Weekly</option>
+              <option :value="BudgetPeriod.BudgetAnnual">Annual</option>
             </select>
           </div>
 
@@ -102,6 +102,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { X, Loader2 } from 'lucide-vue-next'
+import { BudgetPeriod } from '../../../bindings/kino/internal/models/models'
 import type { Budget, BudgetLine } from '../../stores/budgets'
 import type { Category }   from '../../stores/categories'
 import { useFocusTrap } from './useFocusTrap'
@@ -110,7 +111,7 @@ import { runModalSave } from '../../utils/modal'
 export interface BudgetSavePayload {
   categoryId:  number
   amountCents: number
-  period:      string
+  period:      BudgetPeriod
   rollsOver:   boolean
 }
 
@@ -153,11 +154,11 @@ const availableCategories = computed(() => {
 // Form
 interface FormState {
   categoryId: number | ''
-  period:     string
+  period:     BudgetPeriod
   rollsOver:  boolean
 }
 
-const form = ref<FormState>({ categoryId: '', period: 'monthly', rollsOver: false })
+const form = ref<FormState>({ categoryId: '', period: BudgetPeriod.BudgetMonthly, rollsOver: false })
 const amountDisplay = ref('0.00')
 
 const periodAmountLabel = computed(() => {
@@ -171,11 +172,11 @@ watch(
   ([line, raw, prefillCatId]) => {
     if (line) {
       const baseCents = raw?.amountCents ?? line.budgetCents
-      const period = raw?.period || line.period || 'monthly'
+      const period = raw?.period || line.period || BudgetPeriod.BudgetMonthly
       form.value   = { categoryId: line.categoryId, period, rollsOver: line.rollsOver }
       amountDisplay.value = (baseCents / 100).toFixed(2)
     } else {
-      form.value   = { categoryId: prefillCatId ?? '', period: 'monthly', rollsOver: false }
+      form.value   = { categoryId: prefillCatId ?? '', period: BudgetPeriod.BudgetMonthly, rollsOver: false }
       amountDisplay.value = '0.00'
     }
   },

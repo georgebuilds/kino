@@ -10,52 +10,59 @@ import (
 	"sync"
 
 	selfupdate "github.com/creativeprojects/go-selfupdate"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"kino/internal/db"
 )
 
-// App is the Wails application struct. All exported methods become callable
-// from the Vue frontend via the generated bindings.
+// App is the Kino service. Wails binds its RPC methods to the Vue frontend.
 type App struct {
-	mu            sync.RWMutex
-	ctx           context.Context
-	db            *db.DB
+	mu             sync.RWMutex
+	ctx            context.Context
+	desktop        *application.App
+	window         *application.WebviewWindow
+	db             *db.DB
+	updateMu       sync.Mutex
 	pendingRelease *selfupdate.Release // cached by CheckForUpdate, consumed by ApplyUpdate
 }
 
 func NewApp() *App { return &App{} }
 
-func (a *App) startup(ctx context.Context) {
+// ServiceStartup reopens the last used profile before Wails serves RPC calls.
+func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.ctx = ctx
 
 	// Re-open the last used file automatically if one is recorded.
 	last, _ := lastFilePath()
 	if last != "" {
-		if opened, err := db.Open(last); err == nil {
+		if opened, err := db.OpenExisting(last); err == nil {
 			a.mu.Lock()
 			a.db = opened
 			a.mu.Unlock()
 		}
 	}
+	return nil
 }
 
-func (a *App) shutdown(_ context.Context) {
+// ServiceShutdown closes the database when Wails shuts down.
+func (a *App) ServiceShutdown() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.db != nil {
-		_ = a.db.Close()
+		err := a.db.Close()
 		a.db = nil
+		return err
 	}
+	return nil
 }
 
 // ─── File management ──────────────────────────────────────────────────────────
 
 // FileState reports what the frontend needs to know about the current file.
 type FileState struct {
-	Path    string `json:"path"`
-	IsOpen  bool   `json:"isOpen"`
-	IsNew   bool   `json:"isNew"`
+	Path   string `json:"path"`
+	IsOpen bool   `json:"isOpen"`
+	IsNew  bool   `json:"isNew"`
 }
 
 // GetFileState returns the current .kino file state.
@@ -71,13 +78,7 @@ func (a *App) GetFileState() FileState {
 // CreateFile opens a save-file dialog so the user can choose where to create
 // a new .kino database. Returns the chosen path on success.
 func (a *App) CreateFile() (FileState, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Create Kino file",
-		DefaultFilename: "My Finances.kino",
-		Filters: []runtime.FileFilter{
-			{DisplayName: "Kino files (*.kino)", Pattern: "*.kino"},
-		},
-	})
+	path, err := a.saveFileDialog("Create Kino file", "My Finances.kino")
 	if err != nil || path == "" {
 		return FileState{}, err
 	}
@@ -87,12 +88,7 @@ func (a *App) CreateFile() (FileState, error) {
 
 // OpenFile opens a file-picker dialog so the user can open an existing .kino file.
 func (a *App) OpenFile() (FileState, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Open Kino file",
-		Filters: []runtime.FileFilter{
-			{DisplayName: "Kino files (*.kino)", Pattern: "*.kino"},
-		},
-	})
+	path, err := a.openFileDialog("Open Kino file", "Kino files (*.kino)", "*.kino")
 	if err != nil || path == "" {
 		return FileState{}, err
 	}
@@ -111,18 +107,30 @@ func (a *App) MoveFile() (FileState, error) {
 	defaultName := filepath.Base(source.Path)
 	a.mu.RUnlock()
 
-	newPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Move Kino file",
-		DefaultFilename: defaultName,
-		Filters: []runtime.FileFilter{
-			{DisplayName: "Kino files (*.kino)", Pattern: "*.kino"},
-		},
-	})
+	newPath, err := a.saveFileDialog("Move Kino file", defaultName)
 	if err != nil || newPath == "" {
 		return FileState{}, err
 	}
 
 	return a.moveFileTo(newPath, source)
+}
+
+func (a *App) openFileDialog(title, label, pattern string) (string, error) {
+	return a.desktop.Dialog.OpenFile().
+		AttachToWindow(a.window).
+		SetTitle(title).
+		AddFilter(label, pattern).
+		PromptForSingleSelection()
+}
+
+func (a *App) saveFileDialog(title, defaultName string) (string, error) {
+	return a.desktop.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:                title,
+		Filename:             defaultName,
+		Window:               a.window,
+		CanCreateDirectories: true,
+		Filters:              []application.FileFilter{{DisplayName: "Kino files (*.kino)", Pattern: "*.kino"}},
+	}).PromptForSingleSelection()
 }
 
 func (a *App) moveFileTo(newPath string, source *db.DB) (_ FileState, err error) {
@@ -272,10 +280,10 @@ func (a *App) CloudFolderSuggestions() []CloudFolder {
 
 	candidates := []CloudFolder{
 		{Name: "iCloud Drive", Path: filepath.Join(home, "Library/Mobile Documents/com~apple~CloudDocs")},
-		{Name: "Dropbox",      Path: filepath.Join(home, "Dropbox")},
+		{Name: "Dropbox", Path: filepath.Join(home, "Dropbox")},
 		{Name: "Google Drive", Path: filepath.Join(home, "Google Drive")},
 		{Name: "Google Drive", Path: filepath.Join(home, "My Drive")},
-		{Name: "OneDrive",     Path: filepath.Join(home, "OneDrive")},
+		{Name: "OneDrive", Path: filepath.Join(home, "OneDrive")},
 		// Windows path for OneDrive
 		{Name: "OneDrive", Path: filepath.Join(home, "OneDrive - Personal")},
 	}
@@ -332,7 +340,11 @@ func (a *App) openPath(path string, isNew bool) (FileState, error) {
 	if a.db != nil && filepath.Clean(a.db.Path) == filepath.Clean(path) {
 		return FileState{Path: a.db.Path, IsOpen: true, IsNew: isNew}, nil
 	}
-	opened, err := db.Open(path)
+	open := db.OpenExisting
+	if isNew {
+		open = db.Open
+	}
+	opened, err := open(path)
 	if err != nil {
 		return FileState{}, err
 	}

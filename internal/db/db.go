@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -38,31 +39,53 @@ type DB struct {
 // sqliteDSN builds a URI DSN for modernc.org/sqlite with WAL mode,
 // foreign-key enforcement, and a busy timeout enabled via _pragma parameters.
 func sqliteDSN(path string) string {
+	slashed := filepath.ToSlash(path)
+	// A drive letter belongs to the URI path. Without the leading slash,
+	// net/url serializes it as the file URI's authority.
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
 	u := url.URL{
 		Scheme:   "file",
-		Path:     filepath.ToSlash(path),
-		RawQuery: "_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
+		Path:     slashed,
+		RawQuery: "mode=rw&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
 	}
 	return u.String()
 }
 
 // Open opens (or creates) a .kino database file at path.
 func Open(path string) (*DB, error) {
+	return open(path, true)
+}
+
+// OpenExisting opens and migrates an existing .kino file. A missing file
+// returns an error, including when it disappears after a picker selection.
+func OpenExisting(path string) (*DB, error) {
+	return open(path, false)
+}
+
+func open(path string, create bool) (*DB, error) {
 	if filepath.Ext(path) != kinoExtension {
 		return nil, fmt.Errorf("kino: file must have %s extension", kinoExtension)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("kino: resolve %s: %w", path, err)
 	}
 
 	// Pre-create new database files with 0600 permissions so financial data
 	// is never created world-readable before chmod.
 	created := false
-	if f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600); err == nil {
-		_ = f.Close()
-		created = true
-	} else if !os.IsExist(err) {
-		return nil, fmt.Errorf("kino: create %s: %w", path, err)
+	if create {
+		if f, err := os.OpenFile(absolute, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600); err == nil {
+			_ = f.Close()
+			created = true
+		} else if !os.IsExist(err) {
+			return nil, fmt.Errorf("kino: create %s: %w", path, err)
+		}
 	}
 
-	sqlDB, err := sql.Open("sqlite", sqliteDSN(path))
+	sqlDB, err := sql.Open("sqlite", sqliteDSN(absolute))
 	if err != nil {
 		if created {
 			_ = os.Remove(path)

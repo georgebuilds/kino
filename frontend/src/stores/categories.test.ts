@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   GetCategoryTransactionCount: vi.fn(),
 }))
 
-vi.mock('../../wailsjs/go/main/App', () => mocks)
+vi.mock('../../bindings/kino/app', () => mocks)
 
 import { useCategoriesStore } from './categories'
 

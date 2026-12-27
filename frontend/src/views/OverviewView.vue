@@ -114,8 +114,8 @@ import TransactionRow from '../components/ui/TransactionRow.vue'
 import { useAccountsStore } from '../stores/accounts'
 import { useCategoriesStore } from '../stores/categories'
 import { useTransactionsStore } from '../stores/transactions'
-import { GetMonthSummary } from '../../wailsjs/go/main/App'
-import type { main } from '../../wailsjs/go/models'
+import { GetMonthSummary } from '../../bindings/kino/app'
+import type * as main from '../../bindings/kino/models'
 
 // ── Stores ────────────────────────────────────────────────────────────────
 const accountsStore   = useAccountsStore()

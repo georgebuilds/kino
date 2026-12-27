@@ -17,7 +17,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"kino/internal/models"
 )
@@ -37,7 +37,7 @@ const (
 	feedbackMaxEmail         = 254
 	feedbackMaxDiagnostics   = 1024
 	feedbackMaxResponseBytes = 4 * 1024
-	wailsModulePath          = "github.com/wailsapp/wails/v2"
+	wailsModulePath          = "github.com/wailsapp/wails/v3"
 )
 
 // Friendly, path-free errors shown in the dialog. Each failure keeps the draft
@@ -62,7 +62,6 @@ var (
 		"setup": true, "overview": true, "transactions": true, "budgets": true,
 		"net-worth": true, "cash-flow": true, "accounts": true, "settings": true,
 	}
-	feedbackBuildTypes = map[string]bool{"production": true, "development": true, "debug": true}
 	feedbackEmailShape = regexp.MustCompile(`^[^@]+@[^@]+\.[^@]+$`)
 	feedbackReference  = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
 	feedbackVersionish = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,64}$`)
@@ -97,12 +96,11 @@ func (a *App) CollectFeedbackDiagnostics(theme string, routeName string) models.
 			schema = v
 		}
 	}
-	ctx := a.ctx
 	a.mu.RUnlock()
 
 	return models.FeedbackDiagnostics{
 		AppVersion:    sanitizeVersionish(version),
-		BuildType:     feedbackBuildType(ctx),
+		BuildType:     feedbackBuildType(a.desktop),
 		OS:            sanitizeVersionish(goruntime.GOOS),
 		Arch:          sanitizeVersionish(goruntime.GOARCH),
 		GoVersion:     sanitizeVersionish(goruntime.Version()),
@@ -276,22 +274,14 @@ func sanitizeVersionish(s string) string {
 	return "unknown"
 }
 
-// feedbackBuildType reads the Wails build type. Without a Wails runtime
-// context (tests, early startup) it reports "unknown".
-func feedbackBuildType(ctx context.Context) (buildType string) {
-	if ctx == nil || ctx.Value("frontend") == nil {
+func feedbackBuildType(desktop *application.App) string {
+	if desktop == nil {
 		return "unknown"
 	}
-	defer func() {
-		if recover() != nil {
-			buildType = "unknown"
-		}
-	}()
-	bt := wailsruntime.Environment(ctx).BuildType
-	if feedbackBuildTypes[bt] {
-		return bt
+	if desktop.Env.Info().Debug {
+		return "development"
 	}
-	return "unknown"
+	return "production"
 }
 
 func wailsModuleVersion() string {

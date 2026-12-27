@@ -14,7 +14,7 @@ All user financial records live in a single `.kino` SQLite file managed by `inte
 
 ## SQLite Connection and File Safety
 
-- **URI DSN and PRAGMAs (`internal/db/db.go`):** `db.Open` constructs a properly URI-escaped `file:` DSN via `net/url` so file paths containing `#`, `?`, or `%` open safely, and applies `modernc.org/sqlite` `_pragma` query parameters:
+- **URI DSN and PRAGMAs (`internal/db/db.go`):** The SQLite connection uses an escaped, absolute `file:` URI with the Windows drive letter in the path. It uses `mode=rw` for existing files and files that Kino creates exclusively before connecting. `db.OpenExisting` is used by the native Open action and MRU startup so a missing profile remains missing. The connection applies these `modernc.org/sqlite` parameters.
   - `_pragma=journal_mode(WAL)`
   - `_pragma=foreign_keys(1)`
   - `_pragma=busy_timeout(5000)`

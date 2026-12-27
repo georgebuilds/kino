@@ -5,9 +5,9 @@ import {
   CreateTransaction,
   UpdateTransaction,
   DeleteTransaction,
-} from '../../wailsjs/go/main/App'
-import type { models } from '../../wailsjs/go/models'
-import type { db } from '../../wailsjs/go/models'
+} from '../../bindings/kino/app'
+import type * as models from '../../bindings/kino/internal/models/models'
+import type * as db from '../../bindings/kino/internal/db/models'
 
 export type Transaction = models.Transaction
 export type Filter      = db.TxFilter
@@ -22,8 +22,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   // Active filter — mutate then call fetch()
   const filter = ref<Filter>({
-    accountId:  undefined,
-    categoryId: undefined,
+    accountId:  null,
+    categoryId: null,
     dateFrom:   '',
     dateTo:     '',
     search:     '',
@@ -74,8 +74,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   function resetFilter() {
     filter.value = {
-      accountId:  undefined,
-      categoryId: undefined,
+      accountId:  null,
+      categoryId: null,
       dateFrom:   '',
       dateTo:     '',
       search:     '',

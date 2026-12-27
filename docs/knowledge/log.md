@@ -1,5 +1,9 @@
 # Activity Log
 
+## 2026-12-27
+
+- Migrated the [desktop shell](architecture.md) to Wails 3.2.0, shared the [native package and updater checks](release-and-updates.md) between releases and CI, and hardened [existing profile opening](storage.md). Recorded the [migration checklist and dependency trials](wails-migration.md) for Degu.
+
 ## 2026-12-19
 
 - Added an opt-in [in-app feedback form and temporary relay](architecture.md): added `FeedbackModal.vue` (`useFeedbackForm.ts` and `FeedbackModal.test.ts`) opened from the Settings About card with category chips, a privacy warning, unchecked-by-default diagnostics with verbatim JSON preview, a static "Never included" list, optional reply email, inline receipt/error handling, and Copy report / Open email draft fallbacks.

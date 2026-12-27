@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   CreateTransaction: vi.fn(),
   UpdateTransaction: vi.fn(),
 }))
-vi.mock('../../wailsjs/go/main/App', () => mocks)
+vi.mock('../../bindings/kino/app', () => mocks)
 
 const { ListTransactions, CreateTransaction, UpdateTransaction } = mocks
 

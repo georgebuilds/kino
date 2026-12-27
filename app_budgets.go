@@ -11,15 +11,15 @@ import (
 
 // BudgetLine is the display model for one budget row: budget target + actual spend.
 type BudgetLine struct {
-	ID            int64  `json:"id"`
-	CategoryID    int64  `json:"categoryId"`
-	CategoryName  string `json:"categoryName"`
-	CategoryColor string `json:"categoryColor"`
-	CategoryIcon  string `json:"categoryIcon"`
-	BudgetCents   int64  `json:"budgetCents"`
-	SpentCents    int64  `json:"spentCents"`
-	Period        string `json:"period"`
-	RollsOver     bool   `json:"rollsOver"`
+	ID            int64               `json:"id"`
+	CategoryID    int64               `json:"categoryId"`
+	CategoryName  string              `json:"categoryName"`
+	CategoryColor string              `json:"categoryColor"`
+	CategoryIcon  string              `json:"categoryIcon"`
+	BudgetCents   int64               `json:"budgetCents"`
+	SpentCents    int64               `json:"spentCents"`
+	Period        models.BudgetPeriod `json:"period"`
+	RollsOver     bool                `json:"rollsOver"`
 }
 
 // UnbudgetedLine is a category with expense spending but no budget this period.
@@ -76,7 +76,7 @@ func (a *App) GetBudgetPage(year, month int) (BudgetPage, error) {
 			CategoryIcon:  b.CategoryIcon,
 			BudgetCents:   b.EffectiveBudgetCents,
 			SpentCents:    b.SpentCents,
-			Period:        string(b.Budget.Period),
+			Period:        b.Budget.Period,
 			RollsOver:     b.Budget.RollsOver,
 		})
 		totalBudget += b.EffectiveBudgetCents
@@ -155,4 +155,3 @@ func (a *App) ListBudgets() ([]models.Budget, error) {
 	}
 	return a.db.ListBudgets()
 }
-

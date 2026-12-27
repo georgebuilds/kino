@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"kino/internal/db"
 	"kino/internal/importer"
 	"kino/internal/models"
@@ -30,9 +28,9 @@ type ImportResult struct {
 type DupeAction string
 
 const (
-	DupeKeepBoth  DupeAction = "keep_both"   // leave both rows as-is
-	DupeDeleteNew DupeAction = "delete_new"   // discard the newly imported row
-	DupeMerge     DupeAction = "merge"        // keep existing, adopt new hash + fields
+	DupeKeepBoth  DupeAction = "keep_both"  // leave both rows as-is
+	DupeDeleteNew DupeAction = "delete_new" // discard the newly imported row
+	DupeMerge     DupeAction = "merge"      // keep existing, adopt new hash + fields
 )
 
 // ── File-picker + import ──────────────────────────────────────────────────────
@@ -40,25 +38,15 @@ const (
 // PickAndImportCSV opens the native file picker filtered to CSV files,
 // parses the chosen file, and bulk-inserts into the given account.
 func (a *App) PickAndImportCSV(accountID int64) (ImportResult, error) {
-	return a.pickImportFile(accountID, runtime.OpenDialogOptions{
-		Title: "Import CSV",
-		Filters: []runtime.FileFilter{
-			{DisplayName: "CSV files (*.csv)", Pattern: "*.csv"},
-		},
-	}, a.importCSVFromPath)
+	return a.pickImportFile(accountID, "Import CSV", "CSV files (*.csv)", "*.csv", a.importCSVFromPath)
 }
 
 // PickAndImportOFX opens the native file picker filtered to OFX/QFX files.
 func (a *App) PickAndImportOFX(accountID int64) (ImportResult, error) {
-	return a.pickImportFile(accountID, runtime.OpenDialogOptions{
-		Title: "Import OFX / QFX",
-		Filters: []runtime.FileFilter{
-			{DisplayName: "OFX / QFX files (*.ofx, *.qfx)", Pattern: "*.ofx;*.qfx"},
-		},
-	}, a.importOFXFromPath)
+	return a.pickImportFile(accountID, "Import OFX / QFX", "OFX / QFX files (*.ofx, *.qfx)", "*.ofx;*.qfx", a.importOFXFromPath)
 }
 
-func (a *App) pickImportFile(accountID int64, options runtime.OpenDialogOptions, importPath func(int64, string) (ImportResult, error)) (ImportResult, error) {
+func (a *App) pickImportFile(accountID int64, title, label, pattern string, importPath func(int64, string) (ImportResult, error)) (ImportResult, error) {
 	a.mu.RLock()
 	source := a.db
 	err := a.requireDB()
@@ -67,7 +55,7 @@ func (a *App) pickImportFile(accountID int64, options runtime.OpenDialogOptions,
 		return ImportResult{}, err
 	}
 
-	path, err := runtime.OpenFileDialog(a.ctx, options)
+	path, err := a.openFileDialog(title, label, pattern)
 	if err != nil || path == "" {
 		return ImportResult{}, err
 	}

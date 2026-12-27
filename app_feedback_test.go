@@ -389,7 +389,7 @@ func TestCollectFeedbackDiagnostics_SanitizesInjectedVersion(t *testing.T) {
 func TestMarshalFeedbackDiagnostics_IsDeterministicIndentedJSON(t *testing.T) {
 	d := models.FeedbackDiagnostics{
 		AppVersion: "1.2.3", BuildType: "production", OS: "darwin", Arch: "arm64",
-		GoVersion: "go1.26.0", WailsVersion: "v2.17.1", SchemaVersion: 2, FileOpen: true,
+		GoVersion: "go1.26.0", WailsVersion: "v3.2.0", SchemaVersion: 2, FileOpen: true,
 		Theme: "dark", RouteName: "settings",
 	}
 	got, err := marshalFeedbackDiagnostics(d)
@@ -402,7 +402,7 @@ func TestMarshalFeedbackDiagnostics_IsDeterministicIndentedJSON(t *testing.T) {
   "os": "darwin",
   "arch": "arm64",
   "goVersion": "go1.26.0",
-  "wailsVersion": "v2.17.1",
+  "wailsVersion": "v3.2.0",
   "schemaVersion": 2,
   "fileOpen": true,
   "theme": "dark",

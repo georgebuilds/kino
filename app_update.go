@@ -19,7 +19,7 @@ import (
 	"time"
 
 	selfupdate "github.com/creativeprojects/go-selfupdate"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // version is injected at build time via -ldflags "-X main.version=x.y.z"
@@ -33,6 +33,18 @@ type UpdateInfo struct {
 	Version      string `json:"version"`
 	URL          string `json:"url"`
 	ReleaseNotes string `json:"releaseNotes"`
+}
+
+const updateProgressEvent = "update:progress"
+
+type UpdateProgress struct {
+	Downloaded int64   `json:"downloaded"`
+	Total      int64   `json:"total"`
+	Percent    float64 `json:"percent"`
+}
+
+func init() {
+	application.RegisterEvent[UpdateProgress](updateProgressEvent)
 }
 
 // GetAppVersion returns the version baked in at build time.
@@ -81,6 +93,11 @@ func (a *App) CheckForUpdate() (UpdateInfo, error) {
 // user saw in the UI is exactly the one installed (no second DetectLatest call
 // and no race with a release shipping between check and apply).
 func (a *App) ApplyUpdate() error {
+	if !a.updateMu.TryLock() {
+		return fmt.Errorf("an update is already in progress")
+	}
+	defer a.updateMu.Unlock()
+
 	updater, err := newUpdater()
 	if err != nil {
 		return err
@@ -114,7 +131,7 @@ func (a *App) ApplyUpdate() error {
 	if err := updater.UpdateTo(context.Background(), release, exe); err != nil {
 		return fmt.Errorf("applying update: %w", err)
 	}
-	wailsruntime.Quit(a.ctx)
+	a.desktop.Quit()
 	return nil
 }
 
@@ -132,10 +149,30 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	appBundle := filepath.Clean(filepath.Join(exe, "../../.."))
 	if !strings.HasSuffix(appBundle, ".app") {
 		// Dev mode (not inside a bundle) — open the releases page instead.
-		wailsruntime.BrowserOpenURL(a.ctx, release.URL)
-		return nil
+		return a.desktop.Browser.OpenURL(release.URL)
 	}
 
+	onProgress := func(downloaded, total int64) {
+		pct := 0.0
+		if total > 0 {
+			pct = float64(downloaded) / float64(total) * 100
+		}
+		a.desktop.Event.Emit(updateProgressEvent, UpdateProgress{
+			Downloaded: downloaded,
+			Total:      total,
+			Percent:    pct,
+		})
+	}
+	if err := installMacOSUpdate(a.ctx, release, appBundle, onProgress); err != nil {
+		return err
+	}
+
+	_ = macOSRelaunchCommand(appBundle).Start()
+	a.desktop.Quit()
+	return nil
+}
+
+func installMacOSUpdate(ctx context.Context, release *selfupdate.Release, appBundle string, onProgress func(int64, int64)) error {
 	tmpDir, err := os.MkdirTemp("", "kino-update-*")
 	if err != nil {
 		return fmt.Errorf("creating temp dir: %w", err)
@@ -143,18 +180,7 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	defer os.RemoveAll(tmpDir)
 
 	zipPath := filepath.Join(tmpDir, "update.zip")
-	onProgress := func(downloaded, total int64) {
-		pct := 0.0
-		if total > 0 {
-			pct = float64(downloaded) / float64(total) * 100
-		}
-		wailsruntime.EventsEmit(a.ctx, "update:progress", map[string]any{
-			"downloaded": downloaded,
-			"total":      total,
-			"percent":    pct,
-		})
-	}
-	if err := downloadFile(a.ctx, release.AssetURL, zipPath, onProgress); err != nil {
+	if err := downloadFile(ctx, release.AssetURL, zipPath, onProgress); err != nil {
 		return fmt.Errorf("downloading update: %w", err)
 	}
 
@@ -165,7 +191,7 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 	if checksumURL == "" {
 		return fmt.Errorf("verifying update: missing checksum URL")
 	}
-	if err := fetchAndVerifySHA256(a.ctx, checksumURL, zipPath, release.AssetName); err != nil {
+	if err := fetchAndVerifySHA256(ctx, checksumURL, zipPath, release.AssetName); err != nil {
 		return fmt.Errorf("verifying update checksum: %w", err)
 	}
 
@@ -185,30 +211,33 @@ func (a *App) applyMacOSUpdate(release *selfupdate.Release) error {
 
 	// Stage the new bundle next to the installed one so the final rename is
 	// on the same filesystem (atomic).
-	parent := filepath.Dir(appBundle)
-	staged := filepath.Join(parent, "kino-new.app")
-	os.RemoveAll(staged)
+	stageDir, err := os.MkdirTemp(filepath.Dir(appBundle), ".kino-update-*")
+	if err != nil {
+		return fmt.Errorf("creating staging directory: %w", err)
+	}
+	keepStage := false
+	defer func() {
+		if !keepStage {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+	staged := filepath.Join(stageDir, "new.app")
 	// ditto preserves extended attributes and code signatures.
 	if err := exec.Command("ditto", newApp, staged).Run(); err != nil {
 		return fmt.Errorf("staging new bundle: %w", err)
 	}
 
-	backup := appBundle + ".bak"
-	os.RemoveAll(backup)
+	backup := filepath.Join(stageDir, "previous.app")
 	if err := os.Rename(appBundle, backup); err != nil {
-		os.RemoveAll(staged)
 		return fmt.Errorf("moving current app aside: %w", err)
 	}
 	if err := os.Rename(staged, appBundle); err != nil {
 		if rerr := os.Rename(backup, appBundle); rerr != nil {
-			return fmt.Errorf("update failed: %w; restore also failed: %v", err, rerr)
+			keepStage = true
+			return fmt.Errorf("update failed: %w; could not restore %s: %v", err, backup, rerr)
 		}
 		return fmt.Errorf("installing update: %w", err)
 	}
-	os.RemoveAll(backup)
-
-	_ = macOSRelaunchCommand(appBundle).Start()
-	wailsruntime.Quit(a.ctx)
 	return nil
 }
 

@@ -197,9 +197,9 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { TrendingUp, TrendingDown, Minus } from 'lucide-vue-next'
 import { useResizeObserver } from '@vueuse/core'
-import { GetNetWorthHistory } from '../../wailsjs/go/main/App'
+import { GetNetWorthHistory } from '../../bindings/kino/app'
 import { useAccountsStore } from '../stores/accounts'
-import type { db } from '../../wailsjs/go/models'
+import type * as db from '../../bindings/kino/internal/db/models'
 
 type NetWorthPoint = db.NetWorthPoint
 

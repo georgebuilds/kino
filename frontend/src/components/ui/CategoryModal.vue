@@ -165,7 +165,7 @@ function makeDraft(): Omit<Category, 'id' | 'isSystem'> {
     : null
   return {
     name:      '',
-    parentId:  props.defaultParentId ?? undefined,
+    parentId:  props.defaultParentId ?? null,
     color:     parent?.color ?? '#5A6B60',
     icon:      parent?.icon  ?? 'tag',
     isIncome:  parent?.isIncome ?? false,
@@ -174,11 +174,11 @@ function makeDraft(): Omit<Category, 'id' | 'isSystem'> {
 }
 
 const draft = ref(makeDraft())
-const parentIdVal = ref<number | null>(draft.value.parentId ?? null)
+const parentIdVal = ref(draft.value.parentId)
 
 // Keep draft.parentId in sync with the select
 function onParentChange() {
-  draft.value.parentId = parentIdVal.value ?? undefined
+  draft.value.parentId = parentIdVal.value
   // Inherit income flag from parent
   if (parentIdVal.value != null) {
     const parent = catStore.findById(parentIdVal.value)
@@ -243,7 +243,7 @@ async function save() {
     const payload = {
       ...draft.value,
       name:     draft.value.name.trim(),
-      parentId: parentIdVal.value ?? undefined,
+      parentId: parentIdVal.value,
     }
     let saved: Category
     if (isEdit.value && props.category) {

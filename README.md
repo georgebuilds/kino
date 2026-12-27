@@ -2,7 +2,7 @@
 
 [![codecov](https://codecov.io/gh/georgebuilds/kino/graph/badge.svg?branch=main)](https://codecov.io/gh/georgebuilds/kino)
 
-A local-first personal finance desktop app built with Go, Vue 3, and Wails v2.
+A local-first personal finance desktop app built with Go, Vue 3, and Wails v3.
 
 ## Download
 
@@ -32,26 +32,27 @@ No accounts, no backend servers, no bank-sync integrations, and no telemetry. Yo
 
 ## Development
 
-**Prerequisites:** Go 1.26+, Node 22+, [Wails v2](https://wails.io/docs/gettingstarted/installation) (on Linux, install `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, and `pkg-config`).
+**Prerequisites:** Go 1.26+, Node 22+, [Wails v3](https://v3.wails.io/getting-started/installation/) (on Linux, install `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, and `pkg-config`).
 
 ```bash
 # Install Wails CLI (matching go.mod)
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+make tree-bootstrap
 
 # Live development with hot reload
-wails dev
+wails3 dev -port 34115
 
-# Production build (add -tags webkit2_41 on Ubuntu 24.04 / Debian 13+)
-wails build
+# Production build (run on the target OS)
+wails3 build
 ```
 
-During `wails dev`, a browser-accessible UI is also available at `http://localhost:34115`.
+Vite serves development assets at `http://localhost:34115`. Run Kino in its native window to use file dialogs and the Go bridge.
 
 ### Running tests
 
 ```bash
 # Backend tests (Linux with WebKitGTK 4.1)
-go test -race -count=1 -tags webkit2_41 ./...
+go test -race -count=1 -tags gtk3 ./...
 
 # Frontend unit tests and production bundle check
 npm --prefix frontend ci
@@ -66,7 +67,7 @@ knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
 
 | Layer | Technology |
 |-------|-----------|
-| Desktop shell | Wails v2 |
+| Desktop shell | Wails v3 |
 | Backend | Go 1.26+ |
 | Frontend | Vue 3 + TypeScript + Vite + Pinia + Vue Router + plain CSS tokens |
 | Charts & Icons | Custom inline SVG charts + `lucide-vue-next` |
@@ -95,6 +96,6 @@ knp --root docs/knowledge validate --strict --check-links-from AGENTS.md
 - All monetary values are stored and computed in `int64` cents (no floating-point arithmetic)
 - Transfer transactions are linked in pairs via `TransferPairID`
 - Schema migrations are idempotent and version-gated via `kino_meta`
-- The frontend calls Go methods directly via generated Wails RPC bindings (`frontend/wailsjs/`)
+- The frontend calls Go methods directly via generated Wails RPC bindings (`frontend/bindings/`)
 
 Further technical documentation lives in the OKF v0.3 knowledge bundle at [docs/knowledge/index.md](docs/knowledge/index.md).

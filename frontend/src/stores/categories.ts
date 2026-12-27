@@ -6,8 +6,8 @@ import {
   UpdateCategory,
   DeleteCategory,
   GetCategoryTransactionCount,
-} from '../../wailsjs/go/main/App'
-import type { models } from '../../wailsjs/go/models'
+} from '../../bindings/kino/app'
+import type * as models from '../../bindings/kino/internal/models/models'
 
 export type Category = models.Category
 
@@ -184,7 +184,7 @@ export const useCategoriesStore = defineStore('categories', () => {
     // Also detach any children (they'll become roots; backend sets parent_id=NULL)
     categories.value = categories.value
       .filter(c => c.id !== id)
-      .map(c => c.parentId === id ? { ...c, parentId: undefined } : c)
+      .map(c => c.parentId === id ? { ...c, parentId: null } : c)
   }
 
   async function getTransactionCount(id: number): Promise<number> {

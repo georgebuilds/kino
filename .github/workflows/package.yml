@@ -1,0 +1,101 @@
+name: Package desktop
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      pilot:
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ inputs.platform }}
+      GOTOOLCHAIN: local
+      KINO_FEEDBACK_URL: ${{ !inputs.pilot && vars.KINO_FEEDBACK_URL || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install GTK 3 and WebKitGTK 4.1
+        if: inputs.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Install the matching Wails generator
+        run: |
+          version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$version"
+          go env GOPATH | awk '{print $0 "/bin"}' >> "$GITHUB_PATH"
+      - name: Verify generated bindings
+        if: inputs.platform == 'linux'
+        run: |
+          bash scripts/generate-bindings.sh
+          git diff --exit-code -- frontend/bindings
+          test -z "$(git ls-files --others --exclude-standard frontend/bindings)"
+      - name: Build embedded frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Build and archive
+        run: |
+          bash scripts/build-desktop.sh "$VERSION"
+          bash scripts/archive-desktop.sh "$VERSION"
+      - name: Test packaged update and profile compatibility
+        env:
+          KINO_PACKAGE_DIR: ${{ github.workspace }}/release
+          KINO_PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          tags=production
+          if [[ "$PLATFORM" == linux ]]; then tags+=,gtk3; fi
+          go test -count=1 -tags "$tags" ./...
+      - name: Exercise forms in Chromium with the real Go RPC bridge
+        if: inputs.pilot && inputs.platform == 'linux'
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          npm --prefix frontend exec -- playwright install --with-deps chromium
+          go build -tags server,production -o "$RUNNER_TEMP/kino-browser" .
+          KINO_BROWSER_BINARY="$RUNNER_TEMP/kino-browser" go test -count=1 -tags server,production -run '^TestBrowserForms$' -timeout 90s .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.platform }}
+          path: release/
+          if-no-files-found: error
+      - uses: actions/setup-go@v7
+        if: inputs.pilot
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build with Go 1.27
+        if: inputs.pilot
+        env:
+          KINO_MACOS_MIN_VERSION: '13.0'
+        run: bash scripts/build-desktop.sh "$VERSION"

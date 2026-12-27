@@ -9,4 +9,4 @@ comment: false
 
 ignore:
   - "main.go"
-  - "frontend/wailsjs/**"
+  - "frontend/bindings/**"

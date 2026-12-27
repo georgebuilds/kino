@@ -359,3 +359,13 @@ func TestMacOSRelaunchCommand_UsesNewInstanceFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyUpdateRejectsOverlappingInstall(t *testing.T) {
+	app := NewApp()
+	app.updateMu.Lock()
+	defer app.updateMu.Unlock()
+
+	if err := app.ApplyUpdate(); err == nil || !strings.Contains(err.Error(), "already in progress") {
+		t.Fatalf("overlapping install error = %v", err)
+	}
+}

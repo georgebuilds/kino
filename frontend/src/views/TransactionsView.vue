@@ -253,8 +253,8 @@ const categoriesStore = useCategoriesStore()
 
 // ── Filters (local mirrors → push to store on change) ─────────────────────────
 const searchDraft     = ref(txStore.filter.search ?? '')
-const filterAccountId  = ref<number | undefined>(txStore.filter.accountId)
-const filterCategoryId = ref<number | undefined>(txStore.filter.categoryId)
+const filterAccountId  = ref(txStore.filter.accountId ?? undefined)
+const filterCategoryId = ref(txStore.filter.categoryId ?? undefined)
 const filterDateFrom   = ref(txStore.filter.dateFrom ?? '')
 const filterDateTo     = ref(txStore.filter.dateTo   ?? '')
 
@@ -272,8 +272,8 @@ function clearSearch() {
 
 function applyFilters() {
   txStore.filter.search     = searchDraft.value
-  txStore.filter.accountId  = filterAccountId.value
-  txStore.filter.categoryId = filterCategoryId.value
+  txStore.filter.accountId  = filterAccountId.value ?? null
+  txStore.filter.categoryId = filterCategoryId.value ?? null
   txStore.filter.dateFrom   = filterDateFrom.value
   txStore.filter.dateTo     = filterDateTo.value
   txStore.filter.offset     = 0

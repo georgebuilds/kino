@@ -340,9 +340,10 @@ import { useRoute } from 'vue-router'
 import { useThemeStore } from '../stores/theme'
 import type { ThemePreference } from '../stores/theme'
 import { storeToRefs } from 'pinia'
-import { GetFileState, MoveFile, CloudFolderSuggestions, GetAppVersion, CheckForUpdate, ApplyUpdate } from '../../wailsjs/go/main/App'
-import { EventsOn } from '../../wailsjs/runtime/runtime'
-import type { main } from '../../wailsjs/go/models'
+import { GetFileState, MoveFile, CloudFolderSuggestions, GetAppVersion, CheckForUpdate, ApplyUpdate } from '../../bindings/kino/app'
+import { Events } from '@wailsio/runtime'
+import { UpdateProgress } from '../../bindings/events'
+import type * as main from '../../bindings/kino/models'
 import { useCategoriesStore } from '../stores/categories'
 import type { Category } from '../stores/categories'
 import { iconComponent } from '../utils/categoryIcons'
@@ -394,7 +395,7 @@ async function applyUpdate() {
   updateError.value    = null
   downloadProgress.value = 0
 
-  const offProgress = EventsOn('update:progress', (data: { percent: number }) => {
+  const offProgress = Events.On(UpdateProgress, ({ data }) => {
     downloadProgress.value = Math.round(data.percent)
   })
 

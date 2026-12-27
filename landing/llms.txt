@@ -1,6 +1,6 @@
 # Kino
 
-> Local-first personal finance desktop app built with Go, Wails v2, Vue 3, and SQLite. All user data lives in a single `.kino` SQLite file on disk with no accounts, no cloud sync servers, and no telemetry.
+> Local-first personal finance desktop app built with Go, Wails v3, Vue 3, and SQLite. All user data lives in a single `.kino` SQLite file on disk with no accounts, no cloud sync servers, and no telemetry.
 
 ## Overview
 
@@ -26,15 +26,15 @@ The [project site](https://georgebuilds.github.io/kino/) links to all three [v0.
 
 ## Architecture
 
-- Desktop shell: Wails v2 (`github.com/wailsapp/wails/v2`)
+- Desktop shell: Wails v3 (`github.com/wailsapp/wails/v3`)
 - Backend: Go 1.26+ with pure-Go SQLite (`modernc.org/sqlite`), single writer connection, WAL journal mode, `foreign_keys = ON`, `busy_timeout = 5000`, and `0600` permissions on newly created `.kino` files
 - Frontend: Vue 3, TypeScript, Vite, Pinia, Vue Router, `lucide-vue-next`, plain CSS design tokens, custom SVG visualizations, and a strict offline Content Security Policy
 
 ## Common Commands
 
-- Live dev server: `wails dev`
-- Production build: `wails build` (Linux Ubuntu 24.04+ uses `-tags webkit2_41`)
-- Backend tests: `go test -race -count=1 -tags webkit2_41 ./...`
+- Live dev server: `wails3 dev -port 34115`
+- Production build: `wails3 build` on the target OS (Linux uses GTK 3 and WebKitGTK 4.1)
+- Backend tests: `go test -race -count=1 -tags gtk3 ./...`
 - Frontend unit tests: `npm --prefix frontend test`
 - Frontend typecheck and build: `npm --prefix frontend run build`
 - Worktree setup and cleanup: `make tree-bootstrap` and `make tree-teardown`

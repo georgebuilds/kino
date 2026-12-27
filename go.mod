@@ -3,9 +3,9 @@ module kino
 go 1.26.0
 
 require (
-	github.com/creativeprojects/go-selfupdate v1.7.1
-	github.com/wailsapp/wails/v2 v2.17.1
-	golang.org/x/sys v0.49.0
+	github.com/creativeprojects/go-selfupdate v1.7.2
+	github.com/wailsapp/wails/v2 v2.17.4
+	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 )
 

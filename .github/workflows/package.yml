@@ -76,6 +76,11 @@ jobs:
           tags=production
           if [[ "$PLATFORM" == linux ]]; then tags+=,gtk3; fi
           go test -count=1 -tags "$tags" ./...
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.platform }}
+          path: release/
+          if-no-files-found: error
       - name: Exercise forms in Chromium with the real Go RPC bridge
         if: inputs.pilot && inputs.platform == 'linux'
         env:
@@ -84,11 +89,6 @@ jobs:
           npm --prefix frontend exec -- playwright install --with-deps chromium
           go build -tags server,production -o "$RUNNER_TEMP/kino-browser" .
           KINO_BROWSER_BINARY="$RUNNER_TEMP/kino-browser" go test -count=1 -tags server,production -run '^TestBrowserForms$' -timeout 90s .
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.platform }}
-          path: release/
-          if-no-files-found: error
       - uses: actions/setup-go@v7
         if: inputs.pilot
         with:

@@ -18,6 +18,7 @@ func TestBrowserForms(t *testing.T) {
 	if binary == "" {
 		t.Skip("requires the loopback browser-test build")
 	}
+	browserEnv := os.Environ()
 	isolateProfileConfig(t)
 	ledger := NewApp()
 	if _, err := ledger.openPath(filepath.Join(t.TempDir(), "Browser # fixture.kino"), true); err != nil {
@@ -65,7 +66,10 @@ func TestBrowserForms(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if output, err := exec.CommandContext(t.Context(), "node", "frontend/tests/browser.mjs", baseURL).CombinedOutput(); err != nil {
+	browser := exec.CommandContext(t.Context(), "node", "frontend/tests/browser.mjs", baseURL)
+	// Playwright uses the original environment to find its installed Chromium.
+	browser.Env = browserEnv
+	if output, err := browser.CombinedOutput(); err != nil {
 		t.Fatalf("browser forms: %v\n%s", err, output)
 	}
 }
